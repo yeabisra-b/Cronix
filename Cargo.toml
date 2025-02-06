@@ -1,0 +1,28 @@
+[package]
+name = "cronix"
+version = "0.2.0"
+edition = "2024"
+default-run = "cronix"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:slint"]
+
+[[bin]]
+name = "cronix"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+libc = "0.2"
+rusqlite = { version = "0.37", features = ["bundled"] }
+uuid = {version = "1", features = ["v4"]}
+slint = {version = "=1.19.1", optional = true, default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2"]}
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
