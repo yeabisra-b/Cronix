@@ -39,3 +39,43 @@ fn field(text: &str, lo: u32, hi: u32) -> Result<u64> {
     Ok(bits)
 }
 
+impl Schedule {
+    pub fn parse(input: &str) -> Result<Self> {
+        ensure!(
+            input.len() <= 800
+                && input
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b' ' | b'\t' | b'*' | b',' | b'/' | b'-')),
+            "Use five numeric cron fields, lists, ranges or steps"
+        );
+        let parts: Vec<_> = input.split_ascii_whitespace().collect();
+        ensure!(
+            parts.len() == 5,
+            "Expected minute, hour, day, month and weekday"
+        );
+        let mut fields = [0; 5];
+        for (i, (name, lo, hi)) in [
+            ("Minute", 0, 59),
+            ("Hour", 0, 23),
+            ("Day", 1, 31),
+            ("Month", 1, 12),
+            ("Weekday", 0, 7),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            fields[i] = field(parts[i], lo, hi).context(name)?;
+        }
+        if fields[4] & (1 << 7) != 0 {
+            fields[4] |= 1;
+        }
+        // Debian checks the first character, even with wildcard steps.
+        let either_day = !parts[2].starts_with('*') && !parts[4].starts_with('*');
+        Ok(Self {
+            expression: parts.join(" "),
+            fields,
+            either_day,
+        })
+    }
+
+}
