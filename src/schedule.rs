@@ -96,4 +96,40 @@ impl Schedule {
         Ok(())
     }
 
+    pub fn next<T: TimeZone>(&self, after: DateTime<T>, count: usize) -> Vec<DateTime<T>> {
+        let has = |i: usize, n: u32| self.fields[i] & (1u64 << n) != 0;
+        let mut result = Vec::new();
+        let mut date = after.date_naive();
+        let zone = after.timezone();
+        // Includes three leap days even across a non-leap century year.
+        for _ in 0..(21 * 366) {
+            let dom = has(2, date.day());
+            let dow = has(4, date.weekday().num_days_from_sunday());
+            if has(3, date.month())
+                && (if self.either_day {
+                    dom || dow
+                } else {
+                    dom && dow
+                })
+            {
+                for h in (0..24).filter(|h| has(1, *h)) {
+                    for m in (0..60).filter(|m| has(0, *m)) {
+                        let local = date.and_hms_opt(h, m, 0).unwrap();
+                        if let Some(time) = zone.from_local_datetime(&local).earliest()
+                            && time > after
+                        {
+                            result.push(time);
+                            if result.len() == count {
+                                return result;
+                            }
+                        }
+                    }
+                }
+            }
+            let Some(next) = date.succ_opt() else { break };
+            date = next;
+        }
+        result
+    }
 }
+
