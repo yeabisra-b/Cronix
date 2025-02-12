@@ -78,4 +78,22 @@ impl Schedule {
         })
     }
 
+    // Keep parsing separate so older, impossible schedules can still be
+    // inspected, paused, edited and removed. A finite preview is not proof
+    // that a date is impossible (e.g. leap days restricted by weekday).
+    pub fn validate_calendar(&self) -> Result<()> {
+        const DAYS: [u32; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        // With OR semantics the weekday alone suffices. Otherwise any
+        // selected weekday can eventually coincide with a valid date.
+        let first_day = self.fields[2].trailing_zeros();
+        ensure!(
+            self.either_day
+                || DAYS.iter().enumerate().any(|(i, days)| {
+                    self.fields[3] & (1 << (i + 1)) != 0 && first_day <= *days
+                }),
+            "No valid date. Choose a day that exists in the selected month."
+        );
+        Ok(())
+    }
+
 }
