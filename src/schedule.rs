@@ -133,3 +133,56 @@ impl Schedule {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    #[test]
+    fn calendar_respects_lists_leap_days_and_weekday_rules() {
+        for expr in ["0 0 31 2 *", "0 0 31 4,6,9,11 *", "0 0 30-31 2 */2"] {
+            assert!(
+                Schedule::parse(expr).unwrap().validate_calendar().is_err(),
+                "{expr}"
+            );
+        }
+        for expr in ["0 0 29 2 *", "0 0 31 2,3 *", "0 0 1,31 2 *", "0 0 31 2 1"] {
+            Schedule::parse(expr).unwrap().validate_calendar().unwrap();
+        }
+    }
+    #[test]
+    fn previews() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 25, 8, 30, 0).unwrap();
+        let days = |s: &str| {
+            Schedule::parse(s)
+                .unwrap()
+                .next(now, 3)
+                .iter()
+                .map(|d| d.format("%d %H:%M").to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(days("30 8 * * 1-5"), ["28 08:30", "29 08:30", "30 08:30"]);
+        assert_eq!(days("0 0 26 * 7"), ["26 00:00", "27 00:00", "03 00:00"]);
+        assert_eq!(
+            days("1-9/3,30 9 */2 12 0"),
+            ["27 09:01", "27 09:04", "27 09:07"]
+        );
+        assert!(days("0 0 30 2 *").is_empty());
+    }
+    #[test]
+    fn invalid() {
+        for s in [
+            "* * * *",
+            "0 0 1 1 1\n",
+            "* * * * * bad",
+            "0 24 * * *",
+            "*/0 * * * *",
+            "0 0 1 0 *",
+            "* * * * 8",
+            "* 2-1 * * *",
+            "1,,2 * * * *",
+            "1/2 * * * *",
+        ] {
+            assert!(Schedule::parse(s).is_err(), "{s}");
+        }
+    }
+}
