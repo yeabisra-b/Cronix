@@ -62,3 +62,33 @@ pub struct Db {
     pub user: String,
 }
 
+impl Db {
+    pub fn current() -> Result<Self> {
+        let mut buf = vec![0u8; 65536];
+        let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+        let mut ptr = std::ptr::null_mut();
+        // getpwuid_r returns strings backed by buf. Copy them before it drops.
+        unsafe {
+            let uid = libc::getuid();
+            ensure!(uid == libc::geteuid(), "Cronix cannot run setuid");
+            let rc = libc::getpwuid_r(
+                uid,
+                entry.as_mut_ptr(),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                &mut ptr,
+            );
+            ensure!(
+                rc == 0 && !ptr.is_null(),
+                "Cannot look up the current account"
+            );
+            let account = entry.assume_init();
+            let home = PathBuf::from(std::ffi::OsStr::from_bytes(
+                CStr::from_ptr(account.pw_dir).to_bytes(),
+            ));
+            let user = CStr::from_ptr(account.pw_name).to_str()?.to_owned();
+            Self::open(home, user)
+        }
+    }
+
+}
