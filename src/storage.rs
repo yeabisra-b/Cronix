@@ -127,4 +127,61 @@ impl Db {
         private_file(&self.directory.join(format!("{name}.lock")))
     }
 
+    pub fn jobs(&self) -> Result<Vec<Job>> {
+        let mut stmt=self.sql.prepare("SELECT id,j.revision,enabled,name,schedule,script,command FROM jobs j JOIN job_revisions r ON j.id=r.job_id AND j.revision=r.revision ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        let mut jobs = Vec::new();
+        while let Some(row) = rows.next()? {
+            jobs.push(Job {
+                id: Uuid::parse_str(&row.get::<_, String>(0)?)?,
+                revision: row.get(1)?,
+                enabled: row.get(2)?,
+                def: Definition {
+                    name: row.get(3)?,
+                    schedule: row.get(4)?,
+                    script: row.get(5)?,
+                    command: row.get(6)?,
+                },
+            });
+        }
+        Ok(jobs)
+    }
+
+    pub fn history(&self, id: Uuid) -> Result<Vec<Run>> {
+        let mut stmt = self
+            .sql
+            .prepare("SELECT * FROM runs WHERE job_id=? ORDER BY started DESC,id DESC")?;
+        Ok(stmt
+            .query_map([id.to_string()], Run::from_row)?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn last(&self, id: Uuid) -> Result<Option<Run>> {
+        Ok(self.sql.query_row("SELECT * FROM runs WHERE job_id=? AND finished IS NOT NULL AND result!='Skipped' ORDER BY finished DESC,id DESC LIMIT 1",[id.to_string()],Run::from_row).optional()?)
+    }
+    pub fn active(&self, id: Uuid) -> Result<Option<i64>> {
+        Ok(self
+            .sql
+            .query_row(
+                "SELECT started FROM runs WHERE job_id=? AND finished IS NULL",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn clear(&self, id: Uuid) -> Result<()> {
+        self.sql.execute(
+            "DELETE FROM runs WHERE job_id=? AND finished IS NOT NULL",
+            [id.to_string()],
+        )?;
+        Ok(())
+    }
+    pub(crate) fn prune(&self) -> Result<()> {
+        let cutoff = now() - 30 * 86400000;
+        self.sql
+            .execute("DELETE FROM runs WHERE finished < ?", [cutoff])?;
+        self.sql.execute("DELETE FROM schedule_changes WHERE state!='pending' AND created < ? AND id != (SELECT coalesce(max(id),0) FROM schedule_changes WHERE state='applied')",[cutoff])?;
+        self.sql.execute("DELETE FROM job_revisions AS r WHERE created < ? AND NOT EXISTS(SELECT 1 FROM jobs WHERE id=r.job_id AND revision=r.revision) AND NOT EXISTS(SELECT 1 FROM staged_jobs WHERE id=r.job_id AND revision=r.revision) AND NOT EXISTS(SELECT 1 FROM runs WHERE job_id=r.job_id AND revision=r.revision)",params![cutoff])?;
+        Ok(())
+    }
 }
+
