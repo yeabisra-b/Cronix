@@ -91,4 +91,40 @@ impl Db {
         }
     }
 
+    pub fn open(home: PathBuf, user: String) -> Result<Self> {
+        ensure!(
+            home.is_absolute() && home.is_dir(),
+            "Account home is unavailable"
+        );
+        let directory = home.join(".local/share/cronix");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&directory)
+            .context("Cannot create private Cronix storage")?;
+        let meta = directory.symlink_metadata()?;
+        ensure!(
+            meta.is_dir() && meta.uid() == unsafe { libc::getuid() },
+            "Unsafe Cronix data directory"
+        );
+        if meta.mode() & 0o077 != 0 {
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+        }
+        let path = directory.join("cronix.db");
+        private_file(&path)?;
+        let sql = Connection::open(path)?;
+        sql.busy_timeout(Duration::from_secs(5))?;
+        sql.execute_batch(include_str!("schema.sql"))?;
+        Ok(Self {
+            sql,
+            directory,
+            home,
+            user,
+        })
+    }
+
+    pub(crate) fn lock_file(&self, name: &str) -> Result<File> {
+        private_file(&self.directory.join(format!("{name}.lock")))
+    }
+
 }
