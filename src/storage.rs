@@ -185,3 +185,54 @@ impl Db {
     }
 }
 
+pub(crate) fn now() -> i64 {
+    Utc::now().timestamp_millis()
+}
+pub(crate) fn private_file(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && meta.uid() == unsafe { libc::getuid() } && meta.nlink() == 1,
+        "Unsafe Cronix file"
+    );
+    if meta.mode() & 0o077 != 0 {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(file)
+}
+pub(crate) fn try_lock(file: &File) -> Result<bool> {
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+impl Db {
+    pub fn appearance(&self) -> Result<i32> {
+        Ok(self
+            .sql
+            .query_row(
+                "SELECT value FROM preferences WHERE key='appearance'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
+    }
+    pub fn set_appearance(&self, mode: i32) -> Result<()> {
+        ensure!((0..=2).contains(&mode), "Unknown appearance");
+        self.sql.execute(
+            "INSERT OR REPLACE INTO preferences(key,value) VALUES('appearance',?)",
+            [mode],
+        )?;
+        Ok(())
+    }
+}
