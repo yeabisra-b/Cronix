@@ -75,3 +75,48 @@ impl SystemCron {
     }
 }
 
+impl Crontab for SystemCron {
+    fn read(&self) -> Result<Vec<u8>> {
+        let out = tool(CRONTAB)
+            .arg("-l")
+            .output()
+            .context("Cannot start /usr/bin/crontab. Install the distribution cron package.")?;
+        if out.status.success() {
+            return Ok(out.stdout);
+        }
+        if out.status.code() == Some(1)
+            && out.stdout.is_empty()
+            && out.stderr == format!("no crontab for {}\n", self.user).as_bytes()
+        {
+            return Ok(vec![]);
+        }
+        bail!("Cannot read your crontab. Check account access and cron permissions.")
+    }
+    fn writable(&self) -> Result<()> {
+        ensure!(
+            Path::new(CRONTAB).is_file(),
+            "Missing crontab. Install the distribution cron package."
+        );
+        let package = tool("/usr/bin/dpkg-query").args(["-S", CRONTAB]).output();
+        ensure!(
+            package.is_ok_and(|o| o.status.success() && o.stdout == b"cron: /usr/bin/crontab\n"),
+            "Read only. Cannot confirm the distribution cron package."
+        );
+        let help = tool(CRONTAB).arg("-h").output()?;
+        let usage = String::from_utf8_lossy(&[help.stdout, help.stderr].concat()).into_owned();
+        ensure!(
+            usage.lines().any(|l| l.trim_start().starts_with("-n")
+                && l.contains("dry run")
+                && l.contains("syntax")),
+            "Read only. This crontab lacks Debian's -n syntax check."
+        );
+        Ok(())
+    }
+    fn validate(&self, table: &[u8]) -> Result<()> {
+        self.submit(table, true)
+    }
+    fn install(&self, table: &[u8]) -> Result<()> {
+        self.submit(table, false)
+    }
+}
+
