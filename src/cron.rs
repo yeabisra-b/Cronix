@@ -30,3 +30,48 @@ fn tool(path: &str) -> Command {
     cmd
 }
 
+impl SystemCron {
+    pub fn new(user: &str) -> Self {
+        Self { user: user.into() }
+    }
+    pub fn service() -> &'static str {
+        match tool("/usr/bin/systemctl")
+            .args(["is-active", "cron.service"])
+            .output()
+        {
+            Ok(o) if o.status.success() => "Cron active",
+            Ok(o) if matches!(&o.stdout[..], b"inactive\n" | b"failed\n") => "Cron inactive",
+            _ => "Cron service unknown",
+        }
+    }
+    fn submit(&self, table: &[u8], dry: bool) -> Result<()> {
+        if dry {
+            self.writable()?;
+        }
+        let mut cmd = tool(CRONTAB);
+        if dry {
+            cmd.arg("-n");
+        }
+        // Never relay diagnostics which can quote unrelated lines.
+        let mut child = cmd
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("Could not start crontab")?;
+        let sent = child.stdin.take().unwrap().write_all(table);
+        let status = child.wait()?;
+        ensure!(
+            sent.is_ok() && status.success(),
+            "{}",
+            if dry {
+                "Cron rejected the complete crontab. Check its syntax and your access."
+            } else {
+                "Cron could not install the change. Check crontab permissions."
+            }
+        );
+        Ok(())
+    }
+}
+
