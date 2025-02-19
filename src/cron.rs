@@ -120,3 +120,68 @@ impl Crontab for SystemCron {
     }
 }
 
+pub(crate) fn block(jobs: &[Job]) -> Result<String> {
+    let mut lines = String::new();
+    for job in jobs.iter().filter(|j| j.enabled) {
+        let schedule = crate::schedule::Schedule::parse(&job.def.schedule)?;
+        ensure!(job.revision > 0, "Invalid revision");
+        lines.push_str(&format!(
+            "{} {RUNNER} {} {}\n",
+            schedule.expression, job.id, job.revision
+        ));
+    }
+    Ok(if lines.is_empty() {
+        String::new()
+    } else {
+        format!("{BEGIN}{lines}{END}")
+    })
+}
+
+fn unexpected_line(line: &[u8]) -> bool {
+    let line = line.trim_ascii_start();
+    if line.starts_with(b"#") {
+        let mut words = line
+            .split(|c| c.is_ascii_whitespace() || *c == b'#')
+            .filter(|s| !s.is_empty());
+        let first = words.next().unwrap_or_default();
+        return (first.eq_ignore_ascii_case(b"BEGIN") || first.eq_ignore_ascii_case(b"END"))
+            && words
+                .next()
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"cronix"));
+    }
+    // A runner left behind without its markers could otherwise be duplicated on restore.
+    line.split(|b| b.is_ascii_whitespace())
+        .filter(|s| !s.is_empty())
+        .nth(5)
+        == Some(RUNNER.as_bytes())
+}
+
+// Only recognize a complete prefix containing a subsequence of verified lines.
+// A missing subset may be restored on explicit approval. Never adopt other text.
+pub(crate) fn known_prefix<'a>(table: &'a [u8], expected: &str) -> Option<&'a [u8]> {
+    let mut len = 0;
+    if table.starts_with(BEGIN.as_bytes()) {
+        if expected.is_empty() {
+            return None;
+        }
+        let mut known = expected
+            .strip_prefix(BEGIN)?
+            .strip_suffix(END)?
+            .split_inclusive('\n');
+        len = BEGIN.len();
+        while !table[len..].starts_with(END.as_bytes()) {
+            let line = table[len..].split_inclusive(|b| *b == b'\n').next()?;
+            known.find(|k| k.as_bytes() == line)?;
+            len += line.len();
+        }
+        len += END.len();
+    }
+    if table[len..].split(|b| *b == b'\n').any(unexpected_line) {
+        return None;
+    }
+    Some(&table[..len])
+}
+
+pub(crate) fn matches(table: &[u8], expected: &str) -> bool {
+    known_prefix(table, expected) == Some(expected.as_bytes())
+}
