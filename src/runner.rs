@@ -49,3 +49,28 @@ pub fn check_script(path: &str) -> Result<()> {
     Ok(())
 }
 
+impl Db {
+    // The caller holds this job's exclusive lock, so no live runner can own these rows.
+    fn interrupt(&self, id: Uuid) -> Result<()> {
+        self.sql.execute("UPDATE runs SET result='Interrupted',finished=?,reason='Runner disappeared. End time is when this was detected.' WHERE job_id=? AND finished IS NULL",params![now(),id.to_string()])?;
+        Ok(())
+    }
+
+    pub fn maintain(&self) -> Result<()> {
+        let mut stmt = self
+            .sql
+            .prepare("SELECT DISTINCT job_id FROM runs WHERE finished IS NULL")?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for key in ids {
+            let id = Uuid::parse_str(&key)?;
+            let file = self.lock_file(&id.to_string())?;
+            if try_lock(&file)? {
+                self.interrupt(id)?;
+            }
+        }
+        self.prune()
+    }
+
+}
