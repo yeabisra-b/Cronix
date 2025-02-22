@@ -73,4 +73,76 @@ impl Db {
         self.prune()
     }
 
+    pub fn run(&self, id: Uuid, revision: i64, manual: bool) -> Result<i32> {
+        let key = id.to_string();
+        let trigger = if manual { "Manual" } else { "Scheduled" };
+        let def = self
+            .sql
+            .query_row(
+                "SELECT script, command FROM job_revisions WHERE job_id=? AND revision=?",
+                params![key, revision],
+                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        let record = |result: &str, reason: &str| -> Result<()> {
+            let time = now();
+            self.sql.execute("INSERT INTO runs(job_id,revision,trigger,started,finished,duration,result,reason) VALUES(?,?,?,?,?,0,?,?)",params![key,revision,trigger,time,time,result,reason])?;
+            Ok(())
+        };
+        let Some((script, command)) = def else {
+            record("Runner error", "Saved revision unavailable")?;
+            bail!("Saved revision unavailable")
+        };
+        let lock = self.lock_file(&key)?;
+        if !try_lock(&lock)? {
+            record("Skipped", "Already running")?;
+            return Ok(0);
+        }
+        self.interrupt(id)?;
+        self.sql.execute(
+            "INSERT INTO runs(job_id,revision,trigger,started,result) VALUES(?,?,?,?,'Running')",
+            params![key, revision, trigger, now()],
+        )?;
+        let row = self.sql.last_insert_rowid();
+        let start = Instant::now();
+        let launch = (|| -> Result<_> {
+            let mut cmd = if script {
+                check_script(&command)?;
+                Command::new(&command)
+            } else {
+                let mut shell = Command::new("/bin/sh");
+                shell.args(["-c", &command]);
+                shell
+            };
+            Ok(cmd
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", &self.home)
+                .env("USER", &self.user)
+                .env("LOGNAME", &self.user)
+                .env("SHELL", "/bin/sh")
+                .current_dir(&self.home)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()?)
+        })();
+        let (result, code, signal, reason) = match launch {
+            Ok(status) => (
+                if status.success() {
+                    "Succeeded"
+                } else {
+                    "Failed"
+                },
+                status.code(),
+                status.signal(),
+                None,
+            ),
+            Err(error) => ("Launch error", None, None, Some(format!("{error:#}"))),
+        };
+        self.sql.execute("UPDATE runs SET finished=?, duration=?, result=?, code=?, signal=?, reason=? WHERE id=?",params![now(),start.elapsed().as_millis() as i64,result,code,signal,reason,row])?;
+        drop(lock);
+        self.prune()?;
+        Ok(code.unwrap_or_else(|| signal.map_or(126, |s| 128 + s)))
+    }
 }
