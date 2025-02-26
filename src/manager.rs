@@ -51,3 +51,83 @@ fn validate(mut def: Definition) -> Result<Definition> {
     Ok(def)
 }
 
+impl Db {
+    fn backup(&self) -> PathBuf {
+        self.directory.join("previous.crontab")
+    }
+
+    fn save_lock(&self) -> Result<File> {
+        let file = self.lock_file("schedules")?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    fn stage(
+        &mut self,
+        jobs: &[Job],
+        previous: &str,
+        proposed: &str,
+        original: &[u8],
+    ) -> Result<()> {
+        let mut backup = private_file(&self.backup())?;
+        backup.set_len(0)?;
+        backup.write_all(original)?;
+        backup.sync_all()?;
+        File::open(&self.directory)?.sync_all()?;
+        let tx = self.sql.transaction()?;
+        tx.execute(
+            "INSERT INTO schedule_changes(previous,proposed,state,created) VALUES(?,?,'pending',?)",
+            params![previous, proposed, now()],
+        )?;
+        for job in jobs {
+            let id = job.id.to_string();
+            let d = &job.def;
+            tx.execute(
+                "INSERT OR IGNORE INTO job_revisions VALUES(?,?,?,?,?,?,?)",
+                params![
+                    id,
+                    job.revision,
+                    d.name,
+                    d.schedule,
+                    d.script,
+                    d.command,
+                    now()
+                ],
+            )?;
+            tx.execute(
+                "INSERT INTO staged_jobs VALUES(?,?,?)",
+                params![id, job.revision, job.enabled],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn finish(&mut self, apply: bool, keep_backup: bool) -> Result<()> {
+        let tx = self.sql.transaction()?;
+        if apply {
+            tx.execute("DELETE FROM jobs", [])?;
+            tx.execute("INSERT INTO jobs SELECT * FROM staged_jobs", [])?;
+        }
+        tx.execute("DELETE FROM staged_jobs", [])?;
+        tx.execute(
+            "UPDATE schedule_changes SET state=? WHERE state='pending'",
+            [if apply { "applied" } else { "discarded" }],
+        )?;
+        tx.commit()?;
+        if keep_backup {
+            fs::rename(self.backup(), self.directory.join("conflict.crontab"))?;
+        } else {
+            self.remove_backup()?;
+        }
+        Ok(())
+    }
+
+    fn remove_backup(&self) -> Result<()> {
+        match fs::remove_file(self.backup()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+}
