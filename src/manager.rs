@@ -130,4 +130,61 @@ impl Db {
         }
     }
 
+    // Called under the per-account save lock. Recovery never installs a table.
+    fn reconcile(&mut self, live: &[u8]) -> Result<State> {
+        let pending = self
+            .sql
+            .query_row(
+                "SELECT previous,proposed FROM schedule_changes WHERE state='pending'",
+                [],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((old, new)) = pending {
+            if cron::matches(live, &new) {
+                let changed = fs::read(self.backup())
+                    .is_ok_and(|prev| prev.get(old.len()..) != live.get(new.len()..));
+                self.finish(true, changed)?;
+            } else if cron::matches(live, &old) {
+                self.finish(false, false)?;
+            } else {
+                return Ok(State::Review);
+            }
+        } else {
+            self.remove_backup()?;
+        }
+        let jobs = self.jobs()?;
+        let expected = cron::block(&jobs)?;
+        let Some(actual) = cron::known_prefix(live, &expected) else {
+            return Ok(State::Review);
+        };
+        if actual == expected.as_bytes() {
+            return Ok(State::Verified);
+        }
+        let missing = jobs
+            .iter()
+            .filter(|j| {
+                j.enabled
+                    && !actual.split(|b| *b == b'\n').any(|l| {
+                        l.split(|b| *b == b' ').nth(6) == Some(j.id.to_string().as_bytes())
+                    })
+            })
+            .map(|j| j.id)
+            .collect();
+        Ok(State::Missing(missing))
+    }
+
+    pub fn inspect(&mut self, cron: &impl Crontab) -> Result<(State, Vec<Job>)> {
+        let _guard = self.save_lock()?;
+        let state = match cron.read() {
+            Ok(table) => self.reconcile(&table)?,
+            Err(e) => State::Unknown(format!("{e:#}")),
+        };
+        Ok((state, self.jobs()?))
+    }
+
+    pub fn has_conflict_copy(&self) -> bool {
+        self.directory.join("conflict.crontab").is_file()
+    }
+
 }
