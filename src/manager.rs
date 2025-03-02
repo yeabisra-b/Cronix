@@ -187,4 +187,103 @@ impl Db {
         self.directory.join("conflict.crontab").is_file()
     }
 
+    pub fn save(&mut self, cron: &impl Crontab, change: Change) -> Result<()> {
+        let _guard = self.save_lock()?;
+        cron.writable()?;
+        let original = cron.read()?;
+        let state = self.reconcile(&original)?;
+        let mut jobs = self.jobs()?;
+        match (&change, &state) {
+            (Change::Restore(snapshot), State::Missing(ids))
+                if jobs
+                    .iter()
+                    .filter(|j| ids.contains(&j.id))
+                    .eq(snapshot.iter()) => {}
+            (Change::Restore(_), _) => bail!("Schedules changed. Review them again."),
+            (_, State::Verified) => {}
+            _ => bail!("Needs review. Resolve external changes before saving."),
+        }
+        let expected = cron::block(&jobs)?;
+        let previous =
+            std::str::from_utf8(cron::known_prefix(&original, &expected).context("Needs review")?)?;
+        let index = |old: &Job| {
+            jobs.iter()
+                .position(|j| j == old)
+                .context("Job changed. Reopen it and try again.")
+        };
+        match change {
+            Change::Create(def) => jobs.push(Job {
+                id: Uuid::new_v4(),
+                revision: 1,
+                enabled: true,
+                def: validate(def)?,
+            }),
+            Change::Edit(old, def) => {
+                let i = index(&old)?;
+                let next = self.sql.query_row(
+                    "SELECT max(revision)+1 FROM job_revisions WHERE job_id=?",
+                    [old.id.to_string()],
+                    |r| r.get(0),
+                )?;
+                jobs[i].def = validate(def)?;
+                jobs[i].revision = next;
+            }
+            Change::Toggle(old) => {
+                let i = index(&old)?;
+                if !old.enabled {
+                    Schedule::parse(&old.def.schedule)?.validate_calendar()?;
+                }
+                jobs[i].enabled = !old.enabled;
+            }
+            Change::Delete(old) => {
+                let i = index(&old)?;
+                jobs.remove(i);
+            }
+            Change::PauseAll => {
+                for j in &mut jobs {
+                    j.enabled = false;
+                }
+            }
+            Change::Restore(_) => {}
+        }
+        jobs.sort_by_key(|j| j.id);
+        let proposed = cron::block(&jobs)?;
+        let candidate = [proposed.as_bytes(), &original[previous.len()..]].concat();
+        self.stage(&jobs, previous, &proposed, &original)?;
+        let check = (|| -> Result<()> {
+            cron.validate(&candidate)?;
+            ensure!(
+                cron.read()? == original,
+                "Crontab changed during review. Check external edits before retrying."
+            );
+            Ok(())
+        })();
+        if let Err(error) = check {
+            self.finish(false, false)?;
+            return Err(error);
+        }
+        if candidate == original {
+            return self.finish(true, false);
+        }
+        let installed = cron.install(&candidate);
+        let live = cron
+            .read()
+            .context("Could not verify installation. Recovery is pending.")?;
+        if live == candidate {
+            return self.finish(true, false);
+        }
+        if live == original {
+            self.finish(false, false)?;
+            installed?;
+            bail!("Cron did not apply the change.");
+        }
+        if cron::matches(&live, &proposed) {
+            self.finish(true, true)?;
+        } else if cron::matches(&live, previous) {
+            self.finish(false, true)?;
+        }
+        bail!(
+            "Crontab changed during installation. Check external edits before retrying. A private recovery copy is in ~/.local/share/cronix/."
+        )
+    }
 }
