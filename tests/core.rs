@@ -114,3 +114,51 @@ fn lifecycle() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn failures_are_closed() -> Result<()> {
+    let dir = tempdir()?;
+    let mut db = open(dir.path());
+    let cron = Fake::default();
+    cron.deny.set(true);
+    assert!(db.save(&cron, Create(def(":"))).is_err());
+    assert!(matches!(db.inspect(&cron)?.0, State::Unknown(_)));
+    cron.deny.set(false);
+    cron.concurrent.set(true);
+    assert!(db.save(&cron, Create(def(":"))).is_err());
+    assert_eq!(cron.read()?, b"# external\n");
+    cron.concurrent.set(false);
+    for bad in [
+        "# BEGIN CRONIX v1\n# END CRONIX v1\n",
+        "# END CRONIX v1\n",
+        "# x\n# BEGIN CRONIX v3\n",
+        " # BEGIN CRONIX v1\n",
+    ] {
+        cron.table.replace(bad.as_bytes().to_vec());
+        assert_eq!(db.inspect(&cron)?.0, State::Review);
+        assert!(db.save(&cron, Create(def(":"))).is_err());
+    }
+    assert_eq!(cron.writes.get(), 0);
+    assert!(db.jobs()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn restore_only_known_missing_entries() -> Result<()> {
+    let dir = tempdir()?;
+    let mut db = open(dir.path());
+    let cron = Fake::default();
+    db.save(&cron, Create(def(":")))?;
+    let table = cron.read()?;
+    cron.table.replace([&table[..], &table[..]].concat());
+    assert_eq!(db.inspect(&cron)?.0, State::Review);
+    cron.table.replace(OTHER.to_vec());
+    let (state, jobs) = db.inspect(&cron)?;
+    assert_eq!(state, State::Missing(vec![jobs[0].id]));
+    assert_eq!(cron.read()?, OTHER);
+    db.save(&cron, Restore(jobs))?;
+    assert_eq!(cron.read()?, [&table[..], OTHER].concat());
+    db.save(&cron, PauseAll)?;
+    assert_eq!(cron.read()?, OTHER);
+    Ok(())
+}
+
