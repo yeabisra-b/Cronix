@@ -162,3 +162,73 @@ fn restore_only_known_missing_entries() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn restart_reconciles_without_writing() -> Result<()> {
+    for failed in [false, true] {
+        let dir = tempdir()?;
+        let cron = Fake::default();
+        cron.fail.set(failed);
+        cron.crash.set(true);
+        assert!(open(dir.path()).save(&cron, Create(def(":"))).is_err());
+        cron.deny.set(false);
+        let (state, jobs) = open(dir.path()).inspect(&cron)?;
+        assert_eq!(state, State::Verified);
+        assert_eq!(jobs.len(), usize::from(!failed));
+        assert_eq!(cron.writes.get(), 1);
+        assert!(
+            !dir.path()
+                .join(".local/share/cronix/previous.crontab")
+                .exists()
+        );
+    }
+    let dir = tempdir()?;
+    let cron = Fake::default();
+    cron.corrupt.set(true);
+    assert!(open(dir.path()).save(&cron, Create(def(":"))).is_err());
+    assert_eq!(open(dir.path()).inspect(&cron)?.0, State::Review);
+    assert!(
+        dir.path()
+            .join(".local/share/cronix/previous.crontab")
+            .exists()
+    );
+    Ok(())
+}
+
+#[test]
+fn launches_and_history() -> Result<()> {
+    let dir = tempdir()?;
+    let mut db = open(dir.path());
+    let cron = Fake::default();
+    let path = dir.path().join("a script with spaces");
+    let script = Definition {
+        script: true,
+        ..def(path.to_str().unwrap())
+    };
+    fs::write(&path, "#!/bin/sh\npwd > where\n")?;
+    assert!(db.save(&cron, Create(script.clone())).is_err());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+    db.save(&cron, Create(script))?;
+    let job = db.jobs()?.remove(0);
+    let id = job.id;
+    db.run(id, 1, false)?;
+    assert_eq!(
+        fs::read_to_string(dir.path().join("where"))?.trim(),
+        dir.path().to_str().unwrap()
+    );
+    fs::remove_file(&path)?;
+    db.run(id, 1, false)?;
+    assert_eq!(db.last(id)?.unwrap().result, "Launch error");
+    db.save(
+        &cron,
+        Edit(job, def("printf '100%%' > percent; kill -TERM $$")),
+    )?;
+    db.run(id, 2, true)?;
+    assert_eq!(fs::read_to_string(dir.path().join("percent"))?, "100%");
+    assert_eq!(db.last(id)?.unwrap().signal, Some(15));
+    assert!(db.run(id, 99, true).is_err());
+    assert_eq!(db.last(id)?.unwrap().result, "Runner error");
+    db.clear(id)?;
+    assert!(db.history(id)?.is_empty());
+    Ok(())
+}
+
