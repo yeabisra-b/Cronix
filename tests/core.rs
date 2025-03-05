@@ -232,3 +232,44 @@ fn launches_and_history() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn overlap_across_revisions_and_interruption() -> Result<()> {
+    let dir = tempdir()?;
+    let mut db = open(dir.path());
+    let cron = Fake::default();
+    db.save(&cron, Create(def("echo once >> count; sleep 0.6")))?;
+    let job = db.jobs()?.remove(0);
+    let id = job.id;
+    db.save(&cron, Edit(job, def("exit 9")))?;
+    db.run(id, 2, true)?;
+    let second = open(dir.path());
+    let running = thread::spawn(move || second.run(id, 1, false));
+    for _ in 0..100 {
+        if dir.path().join("count").exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    db.maintain()?;
+    assert!(db.active(id)?.is_some());
+    db.run(id, 2, true)?;
+    assert_eq!(db.last(id)?.unwrap().code, Some(9));
+    assert_eq!(db.history(id)?[0].result, "Skipped");
+    db.clear(id)?;
+    assert_eq!(db.history(id)?.len(), 1);
+    running.join().unwrap()?;
+    assert_eq!(fs::read_to_string(dir.path().join("count"))?, "once\n");
+    assert_eq!(db.last(id)?.unwrap().result, "Succeeded");
+    let sql = rusqlite::Connection::open(dir.path().join(".local/share/cronix/cronix.db"))?;
+    sql.execute(
+        "UPDATE runs SET finished=NULL,result='Running',duration=NULL,code=NULL",
+        [],
+    )?;
+    db.maintain()?;
+    assert_eq!(db.last(id)?.unwrap().result, "Interrupted");
+    sql.execute("UPDATE runs SET finished=1", [])?;
+    db.maintain()?;
+    assert!(db.history(id)?.is_empty());
+    Ok(())
+}
+
