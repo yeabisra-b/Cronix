@@ -273,3 +273,112 @@ fn overlap_across_revisions_and_interruption() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn external_change_after_restore_prompt_is_not_approved() -> Result<()> {
+    let dir = tempdir()?;
+    let mut db = open(dir.path());
+    let cron = Fake::default();
+    db.save(&cron, Create(def(":")))?;
+    db.save(&cron, Create(def("true")))?;
+    let jobs = db.jobs()?;
+    let original = String::from_utf8(cron.read()?)?;
+    let without = |index: usize| {
+        original
+            .split_inclusive('\n')
+            .filter(|line| !line.contains(&jobs[index].id.to_string()))
+            .collect::<String>()
+            .into_bytes()
+    };
+    cron.table.replace(without(0));
+    assert_eq!(db.inspect(&cron)?.0, State::Missing(vec![jobs[0].id]));
+    cron.table.replace(without(1));
+    assert!(db.save(&cron, Restore(vec![jobs[0].clone()])).is_err());
+    assert_eq!(cron.read()?, without(1));
+    db.save(&cron, Restore(vec![jobs[1].clone()]))?;
+    assert_eq!(cron.read()?, original.as_bytes());
+    cron.table
+        .replace(original.lines().nth(1).unwrap().as_bytes().to_vec());
+    assert_eq!(db.inspect(&cron)?.0, State::Review);
+    Ok(())
+}
+
+#[test]
+fn concurrent_saves_are_serialized_per_home() -> Result<()> {
+    use std::sync::{Arc, Barrier, Mutex};
+    #[derive(Default)]
+    struct Table(Mutex<Vec<u8>>);
+    impl Crontab for Table {
+        fn read(&self) -> Result<Vec<u8>> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        fn writable(&self) -> Result<()> {
+            Ok(())
+        }
+        fn validate(&self, _: &[u8]) -> Result<()> {
+            thread::sleep(Duration::from_millis(50));
+            Ok(())
+        }
+        fn install(&self, table: &[u8]) -> Result<()> {
+            *self.0.lock().unwrap() = table.to_vec();
+            Ok(())
+        }
+    }
+    let dir = tempdir()?;
+    let table = Arc::new(Table::default());
+    let start = Arc::new(Barrier::new(2));
+    let mut threads = vec![];
+    for command in ["true", "false"] {
+        let mut db = open(dir.path());
+        let table = table.clone();
+        let start = start.clone();
+        threads.push(thread::spawn(move || {
+            start.wait();
+            db.save(&*table, Create(def(command)))
+        }));
+    }
+    for handle in threads {
+        handle.join().unwrap()?;
+    }
+    let (state, jobs) = open(dir.path()).inspect(&*table)?;
+    assert_eq!(state, State::Verified);
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(
+        String::from_utf8(table.read()?)?
+            .matches("/usr/lib/cronix/cronix-run")
+            .count(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
+fn interrupted_readback_preserves_private_conflict_copy() -> Result<()> {
+    let dir = tempdir()?;
+    let cron = Fake::default();
+    cron.table.replace(OTHER.to_vec());
+    cron.crash.set(true);
+    assert!(open(dir.path()).save(&cron, Create(def("true"))).is_err());
+    cron.table
+        .borrow_mut()
+        .extend_from_slice(b"# post-install change\n");
+    cron.deny.set(false);
+    let mut db = open(dir.path());
+    assert_eq!(db.inspect(&cron)?.0, State::Verified);
+    assert!(db.has_conflict_copy());
+    let private = dir.path().join(".local/share/cronix");
+    assert_eq!(private.metadata()?.permissions().mode() & 0o777, 0o700);
+    for name in ["cronix.db", "conflict.crontab"] {
+        assert_eq!(
+            private.join(name).metadata()?.permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert_eq!(fs::read(private.join("conflict.crontab"))?, OTHER);
+    assert!(
+        !fs::read(private.join("cronix.db"))?
+            .windows(OTHER.len())
+            .any(|s| s == OTHER)
+    );
+    assert_eq!(cron.writes.get(), 1);
+    Ok(())
+}
