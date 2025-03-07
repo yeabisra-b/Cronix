@@ -1,0 +1,9 @@
+export struct JobRow {
+    id: string, rev: int, name: string, command: string, script: bool, enabled: bool,
+    schedule: string, status: string, activity: string, last: string, result: string,
+    duration: string, next: string, summary: string, missing: bool,
+}
+export struct HistoryRow {
+    result: string, trigger: string, start: string, end: string, duration: string, detail: string,
+}
+export struct ReviewField { label: string, value: string, code: bool }
