@@ -40,3 +40,39 @@ export global Theme {
     }
 }
 
+export component Label inherits Text {
+    color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide;
+}
+export component Caption inherits Label {
+    color: Theme.ink2; font-size: 12px;
+}
+export component Title inherits Label {
+    font-size: 22px; font-weight: 700;
+}
+export component Mono inherits Label {
+    font-family: "Noto Sans Mono"; font-size: 12px;
+}
+export component Card inherits Rectangle {
+    background: Theme.surface; border-radius: 10px; border-color: Theme.border; border-width: 1px;
+}
+export component Separator inherits Rectangle {
+    height: 1px; background: Theme.line;
+}
+export component Dot inherits Rectangle {
+    in property <color> fill-color;
+    in property <length> size: 7px;
+    width: size; height: size; border-radius: size / 2; background: fill-color;
+}
+export component StatusDot inherits HorizontalLayout {
+    in property <string> value;
+    in property <string> display: value;
+    in property <color> dot-color: Theme.tone(value);
+    in property <color> text-color: value == "Paused" ? Theme.ink2 : Theme.ink;
+    in property <length> font-size: 12.5px;
+    in property <int> font-weight: 500;
+    in property <length> dot-gap: 8px;
+    spacing: root.dot-gap;
+    VerticalLayout { alignment: center; horizontal-stretch: 0; Dot { fill-color: root.dot-color; } }
+    Label { text: root.display; font-size: root.font-size; font-weight: root.font-weight; color: root.text-color; horizontal-stretch: 1; }
+}
+
