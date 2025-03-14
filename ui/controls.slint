@@ -76,3 +76,78 @@ export component StatusDot inherits HorizontalLayout {
     Label { text: root.display; font-size: root.font-size; font-weight: root.font-weight; color: root.text-color; horizontal-stretch: 1; }
 }
 
+export component Action inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> ghost;
+    in property <bool> active;
+    in property <bool> modal;
+    in property <bool> enabled: true;
+    in property <string> description: text;
+    in property <length> font-size: 12.5px;
+    in property <int> font-weight: root.primary ? 600 : 500;
+    in property <length> pad-x: 14px;
+    in property <length> radius: 7px;
+    callback clicked;
+    private property <bool> usable: enabled && (modal || !Theme.blocked);
+    private property <color> fg: primary ? white : danger ? Theme.danger-text : ghost ? Theme.ink2 : Theme.ink;
+    accessible-role: button;
+    accessible-label: description;
+    accessible-enabled: usable;
+    accessible-action-default => { if root.usable { root.clicked(); } }
+    forward-focus: keys;
+    horizontal-stretch: 0;
+    height: (primary || ghost) ? 30px : 32px;
+    min-width: content.preferred-width;
+    opacity: enabled ? 1 : 0.45;
+    border-radius: root.radius;
+    border-width: (primary || ghost) ? 0px : 1px;
+    border-color: Theme.border;
+    if keys.has-focus: Rectangle {
+        x: -4px; y: -4px;
+        width: root.width + 8px; height: root.height + 8px;
+        border-width: 2px; border-color: Theme.accent-text;
+        border-radius: root.radius + 4px;
+    }
+    background: primary ? (danger ? Theme.danger : Theme.accent) :
+        active ? Theme.selected :
+        touch.has-hover && usable ? Theme.hover :
+        ghost ? transparent : Theme.surface;
+    if touch.pressed && root.usable: Rectangle {
+        background: Theme.dark ? #ffffff18 : #00000014;
+        border-radius: parent.border-radius;
+    }
+    if touch.has-hover && root.primary && !touch.pressed && root.usable: Rectangle {
+        background: #ffffff18;
+        border-radius: parent.border-radius;
+    }
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image { width: 14px; height: 14px; source: root.icon; colorize: root.fg; image-fit: contain; }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: root.fg;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    touch := TouchArea { enabled: root.usable; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    keys := FocusScope {
+        width: 0px; enabled: root.usable;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == Key.Space { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+}
+
