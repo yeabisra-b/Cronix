@@ -151,3 +151,125 @@ export component Action inherits Rectangle {
     }
 }
 
+export component Input inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono;
+    in property <bool> centered;
+    in property <bool> enabled: true;
+    in property <length> font-size: 13px;
+    in property <length> radius: 7px;
+    callback edited(string);
+    height: 36px;
+    border-radius: root.radius;
+    background: Theme.input;
+    border-width: ti.has-focus ? 2px : 1px;
+    border-color: ti.has-focus ? Theme.accent-text : Theme.border;
+    clip: true;
+    opacity: enabled ? 1 : 0.5;
+    if root.text == "" && root.placeholder != "": Text {
+        x: root.centered ? 4px : 12px;
+        width: parent.width - (root.centered ? 8px : 24px);
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.ink3;
+        font-family: root.mono ? "Noto Sans Mono" : "";
+        font-size: root.font-size;
+        horizontal-alignment: root.centered ? center : left;
+        vertical-alignment: center;
+    }
+    ti := TextInput {
+        x: root.centered ? 4px : 12px;
+        width: parent.width - (root.centered ? 8px : 24px);
+        height: parent.height;
+        single-line: true;
+        enabled: root.enabled;
+        text <=> root.text;
+        color: Theme.ink;
+        font-family: root.mono ? "Noto Sans Mono" : "";
+        font-size: root.font-size;
+        font-weight: root.mono ? 500 : 400;
+        horizontal-alignment: root.centered ? center : left;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent.with-alpha(0.30);
+        selection-foreground-color: Theme.ink;
+        edited => { root.edited(self.text); }
+    }
+}
+
+export component Segments inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <length> control-height: 32px;
+    in property <length> pad: 3px;
+    in property <length> item-font: 12px;
+    in property <length> outer-radius: 7px;
+    in property <length> inner-radius: 5px;
+    callback choose(int);
+    background: Theme.track;
+    border-radius: root.outer-radius;
+    height: control-height;
+    HorizontalLayout {
+        padding: root.pad;
+        spacing: 2px;
+        for item[i] in root.options: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: root.inner-radius;
+            background: root.current == i ? Theme.selected : transparent;
+            border-width: item-keys.has-focus ? 2px : 0px;
+            border-color: Theme.accent-text;
+            if item-touch.has-hover && root.current != i && !Theme.blocked: Rectangle {
+                background: Theme.hover;
+                border-radius: root.inner-radius;
+            }
+            Text {
+                text: item;
+                font-size: root.item-font;
+                font-weight: root.current == i ? 600 : 500;
+                color: root.current == i ? Theme.ink : Theme.ink2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            item-touch := TouchArea {
+                enabled: !Theme.blocked;
+                mouse-cursor: pointer;
+                clicked => { root.choose(i); }
+            }
+            item-keys := FocusScope {
+                width: 0px; enabled: !Theme.blocked;
+                key-pressed(e) => {
+                    if e.text == Key.Return || e.text == Key.Space { root.choose(i); return accept; }
+                    return reject;
+                }
+            }
+        }
+    }
+}
+
+export component Banner inherits Rectangle {
+    in property <string> message;
+    in property <string> button;
+    in property <bool> danger;
+    callback clicked;
+    background: danger ? Theme.danger-bg : Theme.warning-bg;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: (danger ? Theme.danger-text : Theme.warning).with-alpha(0.35);
+    height: max(42px, copy.preferred-height + 20px);
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 10px; spacing: 12px;
+        VerticalLayout { alignment: center; Dot { fill-color: root.danger ? Theme.danger-text : Theme.warning; } }
+        copy := Text {
+            text: root.message;
+            horizontal-stretch: 1;
+            color: root.danger ? Theme.danger-text : Theme.warning-ink;
+            font-size: 12.5px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        if root.button != "": VerticalLayout {
+            alignment: center;
+            Action { text: root.button; height: 28px; font-size: 12px; pad-x: 11px; clicked => { root.clicked(); } }
+        }
+    }
+}
