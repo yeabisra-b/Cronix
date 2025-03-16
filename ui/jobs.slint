@@ -1,0 +1,45 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Action, Title, Label, Caption, StatusDot, Card, Separator } from "controls.slint";
+import { JobRow } from "types.slint";
+
+component Columns inherits HorizontalLayout {
+    padding-left: 20px; padding-right: 20px; spacing: 16px;
+}
+
+export component Jobs inherits VerticalLayout {
+    in property <[JobRow]> jobs;
+    in-out property <int> current;
+    in-out property <length> saved-y;
+    in property <bool> loaded;
+    in property <bool> writable;
+    in property <bool> restorable;
+    callback action(string);
+    callback row-action(JobRow, string);
+    spacing: 16px;
+
+    HorizontalLayout { height: 30px; vertical-stretch: 0;
+        Title { text: "Jobs"; }
+        Rectangle {}
+        VerticalLayout { alignment: center;
+            Action { text: "Refresh"; ghost: true; font-size: 12.5px; pad-x: 0px; clicked => { root.action("refresh"); } }
+        }
+    }
+
+    if root.jobs.length == 0: Rectangle {
+        vertical-stretch: 1;
+        Card {
+            width: parent.width; height: parent.height;
+            VerticalLayout { alignment: center; spacing: 14px;
+                Image { source: @image-url("icons/cronix.png"); height: 42px; image-fit: contain; }
+                Label { font-size: 18px; font-weight: 700; horizontal-alignment: center;
+                    text: root.loaded ? "No Cronix jobs yet" : "Checking schedules…"; }
+                Caption { font-size: 13px; horizontal-alignment: center;
+                    text: "Schedule a command or script. Other crontab entries stay private."; }
+                if root.writable: HorizontalLayout { alignment: center;
+                    Action { text: "Create your first job"; primary: true; clicked => { root.action("new"); } }
+                }
+            }
+        }
+    }
+
+}
