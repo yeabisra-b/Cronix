@@ -1,0 +1,63 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, Action, Label, Mono, StatusDot, Card, Separator } from "controls.slint";
+import { JobRow, HistoryRow } from "types.slint";
+
+component Columns inherits HorizontalLayout {
+    padding-left: 20px; padding-right: 20px; spacing: 16px;
+}
+
+export component History inherits VerticalLayout {
+    in property <JobRow> job;
+    in property <[HistoryRow]> runs;
+    in property <bool> has-finished;
+    in property <bool> writable;
+    callback action(string);
+    spacing: 22px;
+
+    VerticalLayout { vertical-stretch: 0; spacing: 8px;
+        title-view := ScrollView {
+            vertical-stretch: 0;
+            height: min(92px, max(31px, title-text.preferred-height));
+            content-width: self.visible-width;
+            content-height: title-text.preferred-height;
+            title-text := Text {
+                x: 0px; y: 0px; width: title-view.visible-width - 8px;
+                text: root.job.name; font-size: 24px; font-weight: 700;
+                color: Theme.ink; wrap: word-wrap;
+            }
+        }
+        StatusDot {
+            height: 18px; dot-gap: 6px;
+            value: root.job.status;
+            display: root.job.status + " · v" + root.job.rev +
+                (root.job.activity != "Idle" ? " · " + root.job.activity : "");
+            dot-color: root.job.activity != "Idle" ? Theme.accent-text : Theme.tone(root.job.status);
+            text-color: Theme.ink2;
+        }
+        Label {
+            height: 19px; vertical-stretch: 0;
+            text: root.job.summary + (root.job.summary == root.job.schedule ? "" : "  (" + root.job.schedule + ")")
+                + (root.job.next == "—" ? "" :
+                    (root.job.status == "No next run" ? "  ·  " : "  ·  Next ") + root.job.next);
+            font-size: 13px; color: Theme.ink2;
+        }
+        cmd-view := ScrollView {
+            vertical-stretch: 0;
+            height: min(64px, max(20px, cmd-text.preferred-height));
+            content-width: self.visible-width;
+            content-height: cmd-text.preferred-height;
+            cmd-text := Text {
+                x: 0px; y: 0px;
+                width: cmd-view.visible-width - 8px;
+                text: root.job.command;
+                font-family: "Noto Sans Mono";
+                font-size: 12.5px;
+                font-weight: 500;
+                color: Theme.ink;
+                wrap: char-wrap;
+                vertical-alignment: top;
+            }
+        }
+    }
+
+}
