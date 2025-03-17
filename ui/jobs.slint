@@ -85,5 +85,69 @@ export component Jobs inherits VerticalLayout {
                 return accept;
             }
         }
+        Card {
+            y: 0px; width: parent.width;
+            height: min(parent.height, 37px + root.jobs.length * 68px);
+            clip: true;
+            VerticalLayout {
+                Columns { height: 34px; vertical-stretch: 0;
+                    Label { text: "Job"; font-size: 11px; font-weight: 500; color: Theme.ink3; horizontal-stretch: 1; }
+                    Label { text: "Status"; font-size: 11px; font-weight: 500; color: Theme.ink3; width: 180px; }
+                    Label { text: "Last run"; font-size: 11px; font-weight: 500; color: Theme.ink3; width: 210px; }
+                    Label { text: "Next"; font-size: 11px; font-weight: 500; color: Theme.ink3; width: 160px; }
+                    Rectangle { width: 20px; }
+                }
+                Separator {}
+                list := ListView {
+                    content-y: root.saved-y;
+                    for job[i] in root.jobs: Rectangle {
+                        height: 68px;
+                        property <bool> focused: keys.has-focus && root.current == i;
+                        background: area.has-hover || self.focused ? Theme.hover : transparent;
+                        border-width: self.focused ? 2px : 0px;
+                        border-color: Theme.accent-text;
+                        accessible-role: button;
+                        accessible-label: "Details for " + job.name;
+                        accessible-action-default => { keys.open-row(i); }
+                        area := TouchArea {
+                            enabled: !Theme.blocked;
+                            mouse-cursor: pointer;
+                            clicked => { keys.open-row(i); }
+                        }
+                        Columns {
+                            VerticalLayout { alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                Label { text: job.name; font-size: 14px; font-weight: 600; }
+                                Caption { text: job.summary; }
+                            }
+                            VerticalLayout { width: 180px; alignment: center; spacing: 2px;
+                                StatusDot { value: job.status; }
+                                if job.activity != "Idle": Caption { text: job.activity; color: Theme.accent-text; }
+                            }
+                            VerticalLayout { width: 210px; alignment: center; spacing: 2px;
+                                Label {
+                                    font-size: 12.5px;
+                                    color: job.result == "—" ? Theme.ink2 : Theme.ink;
+                                    text: job.result == "—" ? (job.activity == "Idle" ? "No runs yet" : "No completed runs") : job.result;
+                                }
+                                if job.result != "—": Caption { text: job.last + " · " + job.duration; }
+                            }
+                            Label {
+                                width: 160px;
+                                font-size: 12.5px;
+                                color: job.next == "—" ? Theme.ink3 : Theme.ink;
+                                text: job.next;
+                            }
+                            VerticalLayout { alignment: center; width: 20px;
+                                Image {
+                                    x: 6px; width: 14px; height: 14px; image-fit: contain;
+                                    source: Theme.dark ? @image-url("icons/chevron-dark.png") : @image-url("icons/chevron.png");
+                                }
+                            }
+                        }
+                        if i > 0: Separator { y: 0px; }
+                    }
+                }
+            }
+        }
     }
 }
