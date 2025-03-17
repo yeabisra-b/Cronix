@@ -42,4 +42,48 @@ export component Jobs inherits VerticalLayout {
         }
     }
 
+    if root.jobs.length > 0: Rectangle {
+        vertical-stretch: 1;
+        // One focus scope keeps navigation independent of which rows
+        // the virtualized ListView has instantiated.
+        keys := FocusScope {
+            width: 0px; enabled: !Theme.blocked;
+            property <int> page-size: max(1, floor(list.visible-height / 68px));
+            function open-row(index: int) {
+                if !Theme.blocked && index >= 0 && index < root.jobs.length {
+                    root.current = index;
+                    root.saved-y = list.content-y;
+                    root.row-action(root.jobs[index], "history");
+                }
+            }
+            function select-row(index: int) {
+                root.current = min(root.jobs.length - 1, max(0, index));
+                list.ensure-row-visible(root.current, ScrollBehavior.instant);
+            }
+            init => {
+                if root.current >= 0 { self.focus(); }
+            }
+            focus-changed-event => {
+                if self.has-focus {
+                    if root.current < 0 { root.current = max(0, round(-list.content-y / 68px)); }
+                    self.select-row(root.current);
+                }
+            }
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == Key.Space { self.open-row(root.current); }
+                else if e.text == Key.Home { self.select-row(0); }
+                else if e.text == Key.End { self.select-row(root.jobs.length - 1); }
+                else if e.text == Key.PageDown { self.select-row(root.current + self.page-size); }
+                else if e.text == Key.PageUp { self.select-row(root.current - self.page-size); }
+                else if e.text == Key.DownArrow { self.select-row(root.current + 1); }
+                else if e.text == Key.UpArrow { self.select-row(root.current - 1); }
+                else if e.text == Key.Tab && !e.modifiers.shift && root.current < root.jobs.length - 1 {
+                    self.select-row(root.current + 1);
+                } else if e.text == Key.Tab && e.modifiers.shift && root.current > 0 {
+                    self.select-row(root.current - 1);
+                } else { return reject; }
+                return accept;
+            }
+        }
+    }
 }
