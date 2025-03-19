@@ -1,0 +1,84 @@
+import { Theme, Action, Label, Caption, Mono, Card, Segments, Separator, Input } from "controls.slint";
+
+component FieldLabel inherits Label {
+    font-size: 12px; font-weight: 600; color: Theme.ink2; height: 16px;
+}
+
+export component Editor inherits HorizontalLayout {
+    in-out property <string> job-name;
+    in-out property <string> command;
+    in-out property <string> expression;
+    in-out property <bool> script;
+    in-out property <int> preset;
+    in-out property <string> hour;
+    in-out property <string> minute;
+    in-out property <int> month-day;
+    in-out property <[bool]> days;
+    in property <[string]> preview;
+    in property <string> validation;
+    in property <string> zone-short;
+    in property <bool> either-day;
+    callback action(string);
+    callback generate();
+    callback choose-preset(int);
+    in property <bool> name-required;
+    in property <bool> command-required;
+    callback compute();
+
+    spacing: 36px;
+
+    // Left: single clean form card
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        Card {
+            VerticalLayout {
+                padding: 28px;
+                spacing: 20px;
+
+                VerticalLayout { spacing: 7px;
+                    FieldLabel {
+                        text: root.name-required ? "Name · Enter a job name" : "Name";
+                        color: root.name-required ? Theme.danger-text : Theme.ink2;
+                    }
+                    Input {
+                        text <=> root.job-name;
+                        placeholder: "Weekday backup";
+                        enabled: !Theme.blocked;
+                    }
+                }
+
+                VerticalLayout { spacing: 7px;
+                    HorizontalLayout { height: 25px; spacing: 10px;
+                        VerticalLayout { alignment: center;
+                            FieldLabel {
+                                text: root.script ? (root.command-required ? "Script path · Choose a script" : "Script path")
+                                    : (root.command-required ? "Command · Enter a command" : "Command");
+                                color: root.command-required ? Theme.danger-text : Theme.ink2;
+                            }
+                        }
+                        Rectangle {}
+                        if root.script: Action {
+                            text: "Browse…"; ghost: true; font-size: 12px; height: 25px; pad-x: 4px;
+                            clicked => { root.action("pick"); }
+                        }
+                        Segments {
+                            width: 105px; control-height: 25px; pad: 2px;
+                            outer-radius: 6px; inner-radius: 4px; item-font: 11.5px;
+                            options: ["Shell", "Script"];
+                            current: root.script ? 1 : 0;
+                            choose(i) => { root.script = i == 1; }
+                        }
+                    }
+                    Input {
+                        text <=> root.command;
+                        mono: true;
+                        placeholder: root.script ? "/home/me/backup.sh" : "Enter a /bin/sh command";
+                        enabled: !Theme.blocked;
+                    }
+                }
+
+            }
+        }
+    }
+}
