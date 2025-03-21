@@ -78,6 +78,57 @@ export component Editor inherits HorizontalLayout {
                     }
                 }
 
+                VerticalLayout { spacing: 12px;
+                    FieldLabel { text: "Schedule"; }
+                    Segments {
+                        options: ["Hourly", "Daily", "Weekly", "Monthly", "Custom"];
+                        current: root.preset;
+                        choose(i) => { root.choose-preset(i); }
+                    }
+                    if root.preset != 4: HorizontalLayout { height: 32px; spacing: 18px; alignment: start;
+                        HorizontalLayout { spacing: 6px; alignment: start;
+                            if root.preset == 0: VerticalLayout { alignment: center;
+                                Caption { text: "Minute"; }
+                            }
+                            if root.preset != 0: Input {
+                                width: 44px; height: 32px; radius: 6px; mono: true; centered: true;
+                                enabled: !Theme.blocked;
+                                text <=> root.hour;
+                                edited(v) => { root.generate(); }
+                            }
+                            if root.preset != 0: Label { text: ":"; font-size: 14px; font-weight: 700; color: Theme.ink2; }
+                            Input {
+                                width: 44px; height: 32px; radius: 6px; mono: true; centered: true;
+                                enabled: !Theme.blocked;
+                                text <=> root.minute;
+                                edited(v) => { root.generate(); }
+                            }
+                        }
+                        if root.preset == 2: HorizontalLayout { spacing: 5px;
+                            for day[i] in ["M", "T", "W", "T", "F", "S", "S"]: Action {
+                                width: 32px; height: 32px; radius: 6px;
+                                text: day;
+                                font-size: 12px;
+                                font-weight: 600;
+                                pad-x: 0px;
+                                primary: root.days[i];
+                                description: ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][i] + (root.days[i] ? " selected" : " off");
+                                clicked => { root.days[i] = !root.days[i]; root.generate(); }
+                            }
+                        }
+                        if root.preset == 3: HorizontalLayout { spacing: 8px;
+                            VerticalLayout { alignment: center;
+                                Caption { text: "Day of month"; }
+                            }
+                            Action { width: 28px; height: 32px; radius: 6px; pad-x: 0px; text: "−"; enabled: root.month-day > 1;
+                                clicked => { root.month-day = max(1, root.month-day - 1); root.generate(); } }
+                            Mono { width: 28px; text: root.month-day; horizontal-alignment: center; font-weight: 500; }
+                            Action { width: 28px; height: 32px; radius: 6px; pad-x: 0px; text: "+"; enabled: root.month-day < 31;
+                                clicked => { root.month-day = min(31, root.month-day + 1); root.generate(); } }
+                        }
+                    }
+                }
+
             }
         }
     }
