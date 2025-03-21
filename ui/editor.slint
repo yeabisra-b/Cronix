@@ -129,7 +129,72 @@ export component Editor inherits HorizontalLayout {
                     }
                 }
 
+                VerticalLayout { spacing: 6px;
+                    FieldLabel { text: "Cron expression"; }
+                    Input {
+                        text <=> root.expression;
+                        mono: true;
+                        font-size: 13.5px;
+                        enabled: !Theme.blocked;
+                        edited(v) => { root.preset = 4; root.compute(); }
+                    }
+                    if root.validation == "": Mono {
+                        text: "min  hour  day  month  weekday";
+                        font-size: 11px;
+                        color: Theme.ink3;
+                    }
+                    if root.validation != "": Label {
+                        text: root.validation;
+                        font-size: 12px;
+                        color: Theme.danger-text;
+                        wrap: word-wrap;
+                    }
+                }
             }
+        }
+    }
+
+    // Right: open calm preview column (no enclosing card border)
+    VerticalLayout {
+        width: 310px;
+        alignment: start;
+        padding-top: 12px;
+        spacing: 16px;
+
+        Label { text: "Next 3 runs"; font-size: 13px; font-weight: 600; }
+        Label { text: root.zone-short + "  ·  local estimate"; font-size: 11.5px; color: Theme.ink3; }
+        Separator {}
+
+        if root.validation != "": Label {
+            text: "Fix the schedule to preview runs.";
+            font-size: 12.5px;
+            color: Theme.danger-text;
+            wrap: word-wrap;
+        }
+        if root.preview.length == 0 && root.validation == "": Label {
+            text: "No match in the next 21 years.";
+            font-size: 12.5px;
+            color: Theme.ink2;
+            wrap: word-wrap;
+        }
+        for time in root.preview: Mono {
+            text: time;
+            font-size: 12.5px;
+            color: Theme.ink;
+        }
+        if root.either-day: Label {
+            text: "Either the day of the month or the weekday can trigger this job.";
+            font-size: 12px;
+            color: Theme.warning-ink;
+            wrap: word-wrap;
+        }
+
+        Separator {}
+        Text {
+            text: "Skips if a previous run is still active. Uses minimal cron env (PATH=/usr/bin:/bin). Output is discarded.";
+            font-size: 11.5px;
+            color: Theme.ink3;
+            wrap: word-wrap;
         }
     }
 }
