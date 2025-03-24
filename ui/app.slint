@@ -126,5 +126,95 @@ export component App inherits Window {
             Separator { y: parent.height - 1px; }
         }
 
+        // Page content
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding-left: root.page == "editor" ? 40px : 36px;
+            padding-right: root.page == "editor" ? 40px : 36px;
+            padding-top: root.page == "editor" ? 32px : 28px;
+            padding-bottom: root.page == "jobs" ? 22px : root.page == "history" ? 24px : 28px;
+            spacing: root.page == "jobs" ? 16px : 22px;
+
+            if root.notice != "": Banner {
+                vertical-stretch: 0;
+                message: root.notice;
+                button: root.restorable ? "Review missing" : "";
+                clicked => { root.action("restore"); }
+            }
+            if root.page == "jobs" && root.service == "Cron inactive" && !root.inactive-dismissed: Banner {
+                vertical-stretch: 0;
+                message: "Cron is inactive. Scheduled jobs will not start until the service is running.";
+                button: "Dismiss";
+                clicked => { root.inactive-dismissed = true; }
+            }
+            if root.problem != "": Banner {
+                vertical-stretch: 0;
+                message: root.problem;
+                button: "Dismiss";
+                danger: true;
+                clicked => { root.problem = ""; }
+            }
+            if root.page == "jobs": Jobs {
+                vertical-stretch: 1;
+                jobs: root.jobs;
+                current <=> root.job-index;
+                saved-y <=> root.list-y;
+                writable: root.writable;
+                loaded: root.loaded;
+                restorable: root.restorable;
+                action(name) => { root.action(name); }
+                row-action(job, name) => {
+                    if !root.blocked { root.selected = job; root.action(name); }
+                }
+            }
+            if root.page == "jobs": HorizontalLayout { height: 24px; vertical-stretch: 0; spacing: 12px;
+                Label {
+                    text: "Only Cronix jobs are shown. Other crontab entries stay private.";
+                    font-size: 11.5px; color: Theme.ink3;
+                }
+                Rectangle {}
+                Label {
+                    text: root.zone-short + " · Local estimates";
+                    font-size: 11.5px; color: Theme.ink3;
+                }
+                Segments {
+                    width: 168px; control-height: 24px; pad: 2px; item-font: 11px;
+                    options: ["System", "Light", "Dark"];
+                    current: root.theme-mode;
+                    choose(i) => { root.theme(i); }
+                }
+            }
+            if root.page == "history": History {
+                vertical-stretch: 1;
+                job: root.selected;
+                writable: root.writable;
+                runs: root.runs;
+                has-finished: root.has-finished;
+                action(name) => { root.action(name); }
+            }
+            if root.page == "editor": Editor {
+                vertical-stretch: 1;
+                name-required: root.show-required && root.blank(root.job-name);
+                command-required: root.show-required && root.blank(root.command);
+                job-name <=> root.job-name;
+                command <=> root.command;
+                expression <=> root.expression;
+                script <=> root.script;
+                preset <=> root.preset;
+                days <=> root.days;
+                month-day <=> root.month-day;
+                hour <=> root.hour;
+                minute <=> root.minute;
+                preview: root.preview;
+                validation: root.validation;
+                zone-short: root.zone-short;
+                either-day: root.either-day;
+                choose-preset(i) => { root.choose-preset(i); }
+                generate => { root.generate(); }
+                compute => { root.compute(); }
+                action(name) => { root.action(name); }
+            }
+        }
     }
+
 }
