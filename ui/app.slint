@@ -1,0 +1,130 @@
+import { Palette, ScrollView, Spinner } from "std-widgets.slint";
+import { Theme, Label, Card, Action, Segments, StatusDot, Banner, Separator } from "controls.slint";
+import { Jobs } from "jobs.slint";
+import { History } from "history.slint";
+import { Editor } from "editor.slint";
+import { JobRow, HistoryRow, ReviewField } from "types.slint";
+export { JobRow, HistoryRow, ReviewField }
+
+export component App inherits Window {
+    title: "Cronix"; icon: @image-url("icons/cronix.png");
+    background: Theme.window;
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    min-width: 1050px; min-height: 680px;
+    preferred-width: 1080px; preferred-height: 700px;
+
+    in-out property <[JobRow]> jobs;
+    in-out property <[HistoryRow]> runs;
+    in-out property <JobRow> selected;
+    in-out property <int> job-index: -1;
+    private property <length> list-y;
+    in-out property <bool> has-finished;
+    in-out property <bool> show-required;
+    in-out property <bool> has-custom;
+    in-out property <string> custom-expression;
+    in-out property <string> page: "jobs";
+    in-out property <string> origin;
+    in-out property <string> notice;
+    in-out property <string> problem;
+    in-out property <string> service;
+    in-out property <string> zone-short;
+    in-out property <string> home;
+    in-out property <bool> writable;
+    in-out property <bool> restorable;
+    in-out property <bool> busy;
+    in-out property <bool> refreshing;
+    in-out property <bool> loaded;
+    in-out property <string> job-name;
+    in-out property <string> command;
+    in-out property <string> expression;
+    in-out property <bool> script;
+    in-out property <bool> creating;
+    in-out property <[string]> preview;
+    in-out property <bool> either-day;
+    in-out property <string> validation;
+    in-out property <string> question;
+    in-out property <string> explanation;
+    in-out property <[ReviewField]> details;
+    in-out property <string> confirm-label;
+    in-out property <string> pending;
+    in-out property <int> preset;
+    in-out property <string> hour;
+    in-out property <string> minute;
+    in-out property <int> month-day: 1;
+    in-out property <[bool]> days;
+    in-out property <int> theme-mode;
+    private property <bool> inactive-dismissed;
+
+    callback action(string);
+    callback compute();
+    callback choose-preset(int);
+    pure callback blank(string) -> bool;
+    callback generate();
+    callback theme(int);
+
+    changed minimized => { if !self.minimized { root.action("wake"); } }
+    changed service => { root.inactive-dismissed = false; }
+    changed theme-mode => {
+        Palette.color-scheme = self.theme-mode == 1 ? ColorScheme.light : self.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+    private property <bool> blocked: pending != "" || busy;
+    changed blocked => { Theme.blocked = self.blocked; }
+
+    VerticalLayout {
+        // Unified 54px context-aware header bar
+        Rectangle {
+            height: 54px; vertical-stretch: 0; background: Theme.header;
+            if root.page == "jobs": HorizontalLayout {
+                padding-left: 28px; padding-right: 28px; spacing: 12px;
+                VerticalLayout { alignment: center;
+                    Image { width: 22px; height: 22px; source: Theme.dark ? @image-url("icons/logo-dark.png") : @image-url("icons/logo.png"); image-fit: contain; }
+                }
+                Label { text: "Cronix"; font-size: 15px; font-weight: 700; }
+                Rectangle {}
+                StatusDot { dot-gap: 6px; value: root.service; font-size: 12px; text-color: Theme.ink2; horizontal-stretch: 0; }
+                VerticalLayout { alignment: center;
+                    Action { text: "+ New job"; primary: true; enabled: root.writable; clicked => { root.action("new"); } }
+                }
+            }
+            if root.page == "history": HorizontalLayout {
+                padding-left: 28px; padding-right: 28px; spacing: 12px;
+                VerticalLayout { alignment: center;
+                    Action { text: "Jobs"; icon: @image-url("icons/back.png"); ghost: true; font-size: 13px; pad-x: 0px;
+                        clicked => { root.action("jobs"); } }
+                }
+                Rectangle {}
+                VerticalLayout { alignment: center;
+                    Action { text: "Delete"; danger: true; ghost: true; enabled: root.writable;
+                        clicked => { root.action("delete"); } }
+                }
+                VerticalLayout { alignment: center;
+                    Action { text: "Edit"; ghost: true; enabled: root.writable;
+                        clicked => { root.action("edit"); } }
+                }
+                VerticalLayout { alignment: center;
+                    Action { text: root.selected.enabled ? "Pause" : "Resume"; enabled: root.writable;
+                        clicked => { root.action("toggle"); } }
+                }
+                VerticalLayout { alignment: center;
+                    Action { text: "Run now"; primary: true;
+                        clicked => { root.action("run"); } }
+                }
+            }
+            if root.page == "editor": HorizontalLayout {
+                padding-left: 28px; padding-right: 28px; spacing: 12px;
+                Label { text: root.creating ? "New job" : "Edit job"; font-size: 15px; font-weight: 700; }
+                Rectangle {}
+                VerticalLayout { alignment: center;
+                    Action { text: "Cancel"; ghost: true; clicked => { root.action("cancel-edit"); } }
+                }
+                VerticalLayout { alignment: center;
+                    Action { text: "Save job"; primary: true; enabled: root.validation == "";
+                        clicked => { root.action("save"); } }
+                }
+            }
+            Separator { y: parent.height - 1px; }
+        }
+
+    }
+}
