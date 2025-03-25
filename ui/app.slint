@@ -217,4 +217,90 @@ export component App inherits Window {
         }
     }
 
+    // Compact native-style confirmation alert
+    if root.pending != "": FocusScope {
+        width: root.width; height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.action("cancel"); return accept; }
+            return reject;
+        }
+        Rectangle { background: Theme.dark ? #0000008f : #0000004d; }
+        TouchArea {}
+        Card {
+            width: root.details.length > 0 ? 450px : 410px;
+            height: min(root.height - 80px, modal-col.preferred-height);
+            border-radius: 12px;
+            background: Theme.surface;
+            drop-shadow-color: Theme.dark ? #0006 : #0003;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            modal-col := VerticalLayout {
+                padding-left: 24px; padding-right: 24px; padding-top: 24px; padding-bottom: 20px;
+                spacing: 16px;
+                Label { text: root.question; font-size: 16px; font-weight: 700; }
+                Text {
+                    text: root.explanation;
+                    color: Theme.ink2;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                if root.details.length > 0: ScrollView {
+                    height: min(190px, det-col.preferred-height);
+                    content-width: self.visible-width;
+                    det-col := VerticalLayout {
+                        spacing: 6px;
+                        for field in root.details: HorizontalLayout { spacing: 10px;
+                            Text { width: 84px; text: field.label; color: Theme.ink3; font-size: 11.5px; wrap: word-wrap; }
+                            Text {
+                                text: field.value;
+                                color: Theme.ink;
+                                horizontal-stretch: 1;
+                                font-family: field.code ? "Noto Sans Mono" : "Inter";
+                                font-size: 12px;
+                                font-weight: field.code ? 400 : 500;
+                                wrap: field.code ? TextWrap.char-wrap : TextWrap.word-wrap;
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout { height: 38px; padding-top: 6px; spacing: 10px;
+                    Rectangle {}
+                    VerticalLayout { alignment: center;
+                        cancel := Action {
+                            text: "Cancel";
+                            modal: true;
+                            clicked => { root.action("cancel"); }
+                        }
+                    }
+                    VerticalLayout { alignment: center;
+                        Action {
+                            text: root.confirm-label;
+                            primary: true;
+                            modal: true;
+                            danger: root.pending == "delete" || root.pending == "clear";
+                            clicked => { root.action("confirm"); }
+                        }
+                    }
+                }
+            }
+            init => { cancel.focus(); }
+        }
+    }
+
+    if root.busy: Rectangle {
+        background: Theme.dark ? #00000070 : #00000038;
+        TouchArea {}
+        Card {
+            width: 248px; height: 60px; border-radius: 12px;
+            HorizontalLayout { padding-left: 18px; padding-right: 18px; spacing: 12px;
+                VerticalLayout { alignment: center; Spinner { width: 22px; height: 22px; } }
+                Label {
+                    font-size: 13px; font-weight: 500;
+                    text: root.pending == "run" ? "Starting job…" :
+                        root.pending == "clear" ? "Clearing history…" :
+                        root.pending == "" ? "Choosing a script…" : "Verifying changes…";
+                }
+            }
+        }
+    }
 }
