@@ -116,3 +116,61 @@ fn detect(expr: &str) -> Option<Preset> {
     Some(p)
 }
 
+fn set_controls(ui: &App, p: Preset) {
+    ui.set_hour(format!("{:02}", p.hour).into());
+    ui.set_minute(format!("{:02}", p.minute).into());
+    ui.set_month_day(p.month_day);
+    ui.set_days(p.days.as_slice().into());
+}
+
+pub fn load(ui: &App, expr: &str) {
+    let p = detect(expr).unwrap_or(Preset {
+        index: 4,
+        hour: 8,
+        minute: 30,
+        month_day: 1,
+        days: [true, true, true, true, true, false, false],
+    });
+    ui.set_expression(expr.into());
+    ui.set_preset(p.index);
+    ui.set_has_custom(false);
+    set_controls(ui, p);
+    preview(ui);
+}
+
+pub fn choose(ui: &App, index: i32) {
+    if ui.get_preset() == index {
+        return;
+    }
+    if ui.get_preset() == 4 {
+        // Keep even an incomplete draft while the user explores presets.
+        let expr = ui.get_expression();
+        ui.set_custom_expression(expr.clone());
+        ui.set_has_custom(true);
+        if ui.get_validation().is_empty()
+            && let Some(p) = detect(&expr)
+        {
+            set_controls(ui, p);
+        }
+    }
+    ui.set_preset(index);
+    if index == 4 {
+        if ui.get_has_custom() {
+            ui.set_expression(ui.get_custom_expression());
+        }
+        preview(ui);
+    } else {
+        generate(ui);
+    }
+}
+
+pub fn generate(ui: &App) {
+    match preset(ui) {
+        Ok(expr) => {
+            ui.set_expression(expr.into());
+            preview(ui);
+        }
+        Err(e) => invalidate(ui, e.to_string()),
+    }
+}
+
