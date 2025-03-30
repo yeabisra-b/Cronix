@@ -174,3 +174,23 @@ pub fn generate(ui: &App) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edit_retains_presets_and_sunday_aliases() {
+        assert_eq!(detect("5 * * * *").unwrap().index, 0);
+        assert_eq!(detect("15 3 * * *").unwrap().index, 1);
+        let p = detect("30 8 * * 1-5").unwrap();
+        assert_eq!((p.index, p.hour, p.minute), (2, 8, 30));
+        assert_eq!(p.days, [true, true, true, true, true, false, false]);
+        assert_eq!(
+            detect("0 4 * * 0,3").unwrap().days,
+            detect("0 4 * * 3,7").unwrap().days
+        );
+        assert_eq!(detect("5 9 24 * *").unwrap().month_day, 24);
+        for expr in ["0 8 1 * 1", "0 8 * 2 3", "*/5 * * * *", "0 3 * * */2"] {
+            assert!(detect(expr).is_none());
+        }
+    }
+}
