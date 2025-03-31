@@ -229,3 +229,199 @@ fn snapshot(selected: Option<Uuid>) -> Result<Snapshot> {
     })
 }
 
+fn refresh(ui: &App) {
+    if ui.get_busy()
+        || !ui.get_pending().is_empty()
+        || ui.get_refreshing()
+        || !matches!(&*ui.get_page(), "jobs" | "history")
+    {
+        return;
+    }
+    ui.set_refreshing(true);
+    let selection = if ui.get_page() == "history" {
+        ui.get_selected().id.parse().ok()
+    } else {
+        None
+    };
+    let weak = ui.as_weak();
+    thread::spawn(move || {
+        let result = snapshot(selection);
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_refreshing(false);
+            if ui.get_busy()
+                || !ui.get_pending().is_empty()
+                || !matches!(&*ui.get_page(), "jobs" | "history")
+            {
+                return;
+            }
+            let data = match result {
+                Ok(data) => data,
+                Err(error) => {
+                    ui.set_problem(format!("{error:#}").into());
+                    ui.set_writable(false);
+                    return;
+                }
+            };
+            if !ui.get_loaded() {
+                ui.set_theme_mode(data.appearance);
+            }
+            ui.set_loaded(true);
+            ui.set_service(data.service.into());
+            ui.set_home(data.home.into());
+            ui.set_zone_short(data.zone_short.into());
+            ui.set_writable(data.writable);
+            ui.set_restorable(data.restorable);
+            ui.set_notice(data.notice.into());
+            if ui.get_page() == "history" {
+                let id = ui.get_selected().id;
+                if selection != id.parse().ok() {
+                    refresh(&ui);
+                    return;
+                }
+                if let Some(row) = data.jobs.iter().find(|j| j.id == id) {
+                    ui.set_selected(row.clone());
+                    if !ui.get_runs().iter().eq(data.runs.iter().cloned()) {
+                        ui.set_has_finished(data.has_finished);
+                        ui.set_runs(data.runs.as_slice().into());
+                    }
+                } else {
+                    ui.set_page("jobs".into());
+                }
+            }
+            if !ui.get_jobs().iter().eq(data.jobs.iter().cloned()) {
+                // Keep the same job through sort changes, or its nearest
+                // neighbor when it has been deleted.
+                let index = ui.get_job_index();
+                if index >= 0 {
+                    let previous = ui.get_jobs().row_data(index as usize);
+                    let next = previous
+                        .and_then(|row| data.jobs.iter().position(|j| j.id == row.id))
+                        .map_or(index, |i| i as i32);
+                    ui.set_job_index(next.min(data.jobs.len() as i32 - 1));
+                }
+                ui.set_jobs(data.jobs.as_slice().into());
+            }
+        });
+    });
+}
+
+fn draft(ui: &App) -> Definition {
+    Definition {
+        name: ui.get_job_name().into(),
+        schedule: ui.get_expression().into(),
+        command: ui.get_command().into(),
+        script: ui.get_script(),
+    }
+}
+fn field(label: &str, value: &str, code: bool) -> ReviewField {
+    ReviewField {
+        label: label.into(),
+        value: value.into(),
+        code,
+    }
+}
+fn ask(ui: &App, action: &str) -> Result<()> {
+    let row = ui.get_selected();
+    let (title, label, explanation, details): (String, &str, String, Vec<ReviewField>) =
+        match action {
+            "run" => (
+                "Run job now?".into(),
+                "Run now",
+                format!(
+                    "Runs v{} in {}. The schedule stays unchanged; overlapping runs are skipped.",
+                    row.rev,
+                    ui.get_home()
+                ),
+                vec![field("Job", &row.name, false), field(
+                    if row.script { "Script" } else { "Command" },
+                    &row.command,
+                    true,
+                )],
+            ),
+            "delete" => (
+                "Delete job?".into(),
+                "Delete",
+                "Removes this job and its schedule. Your script on disk and any active run stay intact.".into(),
+                vec![field("Job", &row.name, false), field("Schedule", &row.schedule, true)],
+            ),
+            "toggle" => {
+                if row.enabled {
+                    (
+                        "Pause job?".into(),
+                        "Pause",
+                        "Stops future scheduled starts after cron reloads. Any active run will finish.".into(),
+                        vec![field("Job", &row.name, false)],
+                    )
+                } else {
+                    Schedule::parse(&row.schedule)?.validate_calendar()?;
+                    (
+                        "Resume job?".into(),
+                        "Resume",
+                        "Enables this schedule again after cron reloads.".into(),
+                        vec![field("Job", &row.name, false), field("Schedule", &row.schedule, true)],
+                    )
+                }
+            }
+            "clear" => (
+                "Clear finished runs?".into(),
+                "Clear",
+                "Removes completed history for this job. Active runs stay intact.".into(),
+                vec![field("Job", &row.name, false)],
+            ),
+            "save" => {
+                let d = draft(ui);
+                ui.set_show_required(true);
+                if d.name.trim().is_empty() || d.command.trim().is_empty() {
+                    return Ok(());
+                }
+                ensure!(
+                    ui.get_validation().is_empty(),
+                    "Fix the schedule before saving."
+                );
+                Schedule::parse(&d.schedule)?.validate_calendar()?;
+                let mut details = vec![
+                    field("Job", d.name.trim(), false),
+                    field("Schedule", &d.schedule, true),
+                    field(if d.script { "Script" } else { "Command" }, &d.command, true),
+                ];
+                if ui.get_preview().row_count() == 0 {
+                    details.push(field("Next run", "No match in the next 21 years.", false));
+                }
+                if !ui.get_creating() {
+                    details.push(field("Replaces", &format!("v{} · {}", row.rev, row.schedule), true));
+                }
+                (
+                    if ui.get_creating() {
+                        "Save job?".into()
+                    } else {
+                        "Update job?".into()
+                    },
+                    "Save job",
+                    "Cronix verifies the installed crontab before marking this saved. Avoid storing secrets.".into(),
+                    details,
+                )
+            }
+            "restore" => {
+                let list = ui
+                    .get_jobs()
+                    .iter()
+                    .filter(|j| j.missing)
+                    .map(|j| field(&j.name, &j.schedule, true))
+                    .collect();
+                (
+                    "Restore missing schedules?".into(),
+                    "Restore",
+                    "Restores only the listed Cronix entries removed outside the app.".into(),
+                    list,
+                )
+            }
+            _ => bail!("Unknown request"),
+        };
+    ui.set_question(title.into());
+    ui.set_confirm_label(label.into());
+    ui.set_explanation(explanation.into());
+    ui.set_details(details.as_slice().into());
+    ui.set_pending(action.into());
+    Ok(())
+}
+
