@@ -425,3 +425,262 @@ fn ask(ui: &App, action: &str) -> Result<()> {
     Ok(())
 }
 
+enum Work {
+    Save(Change),
+    Run(Job),
+    Clear(Uuid),
+    Pick,
+}
+impl Work {
+    fn execute(self) -> Result<Option<String>> {
+        let mut db = Db::current()?;
+        match self {
+            Self::Save(change) => db.save(&SystemCron::new(&db.user), change)?,
+            Self::Run(job) => {
+                ensure!(
+                    db.jobs()?.contains(&job),
+                    "Job changed. Reopen it and check the command."
+                );
+                let mut child = Command::new(RUNNER)
+                    .args([
+                        job.id.to_string(),
+                        job.revision.to_string(),
+                        "--manual".into(),
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .context("Cannot start the installed Cronix runner")?;
+                thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Self::Clear(id) => db.clear(id)?,
+            Self::Pick => {
+                let out = Command::new("/usr/bin/zenity")
+                    .args(["--file-selection", "--title=Choose executable script"])
+                    .output()
+                    .context("Install zenity or enter an absolute script path")?;
+                if out.status.success() {
+                    let path = String::from_utf8(out.stdout)?;
+                    return Ok(Some(path.strip_suffix('\n').unwrap_or(&path).to_string()));
+                }
+                ensure!(
+                    out.status.code() == Some(1),
+                    "Script picker unavailable. Enter an absolute path."
+                );
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn dispatch(ui: &App, work: Work, target: &'static str) {
+    ui.set_busy(true);
+    let weak = ui.as_weak();
+    thread::spawn(move || {
+        let result = work.execute();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_busy(false);
+            ui.set_pending("".into());
+            match result {
+                Ok(path) => {
+                    if let Some(value) = path {
+                        ui.set_command(value.into());
+                    }
+                    ui.set_page(target.into());
+                    refresh(&ui);
+                }
+                Err(error) => {
+                    ui.set_problem(format!("{error:#}").into());
+                    refresh(&ui);
+                }
+            }
+        });
+    });
+}
+
+fn action(ui: &App, name: &str) -> Result<()> {
+    if ui.get_busy() {
+        return Ok(());
+    }
+    if !ui.get_pending().is_empty() && !matches!(name, "confirm" | "cancel") {
+        return Ok(());
+    }
+    if name == "wake" {
+        if ui.get_page() == "editor" && ui.get_validation().is_empty() {
+            preview(ui);
+        } else {
+            refresh(ui);
+        }
+        return Ok(());
+    }
+    ui.set_problem("".into());
+    let row = ui.get_selected();
+    let current = if ui.get_page() == "history" {
+        "history"
+    } else {
+        "jobs"
+    };
+    match name {
+        "new" | "edit" => {
+            ui.set_origin(ui.get_page());
+            let new = name == "new";
+            ui.set_creating(new);
+            ui.set_show_required(false);
+            ui.set_page("editor".into());
+            ui.set_job_name(if new { "".into() } else { row.name });
+            ui.set_command(if new { "".into() } else { row.command });
+            ui.set_script(!new && row.script);
+            editor::load(ui, if new { "30 8 * * 1-5" } else { &row.schedule });
+        }
+        "pick" => dispatch(ui, Work::Pick, "editor"),
+        "confirm" => {
+            let (work, target) = match &*ui.get_pending() {
+                "run" => (Work::Run(job(row)?), current),
+                "clear" => (Work::Clear(row.id.parse()?), "history"),
+                "delete" => (Work::Save(Change::Delete(job(row)?)), "jobs"),
+                "toggle" => (Work::Save(Change::Toggle(job(row)?)), current),
+                "restore" => {
+                    let mut jobs = ui
+                        .get_jobs()
+                        .iter()
+                        .filter(|j| j.missing)
+                        .map(job)
+                        .collect::<Result<Vec<_>>>()?;
+                    jobs.sort_by_key(|j| j.id);
+                    (Work::Save(Change::Restore(jobs)), "jobs")
+                }
+                "save" => {
+                    let change = if ui.get_creating() {
+                        Change::Create(draft(ui))
+                    } else {
+                        Change::Edit(job(row)?, draft(ui))
+                    };
+                    (Work::Save(change), "jobs")
+                }
+                _ => bail!("No change selected"),
+            };
+            dispatch(ui, work, target);
+        }
+        "cancel" => {
+            ui.set_pending("".into());
+            refresh(ui);
+        }
+        "jobs" | "cancel-edit" | "history" | "refresh" => {
+            if name == "history" {
+                ui.set_has_finished(false);
+                ui.set_runs(Default::default());
+            }
+            if name != "refresh" {
+                ui.set_page(
+                    if name == "history" || (name == "cancel-edit" && ui.get_origin() == "history")
+                    {
+                        "history"
+                    } else {
+                        "jobs"
+                    }
+                    .into(),
+                );
+            }
+            refresh(ui);
+        }
+        _ => ask(ui, name)?,
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["--remove-schedules", "--yes"] {
+        let mut db = Db::current()?;
+        db.save(&SystemCron::new(&db.user), Change::PauseAll)?;
+        println!("All Cronix schedules are paused. Definitions and scripts were kept.");
+        return Ok(());
+    }
+    if !args.is_empty() {
+        println!(
+            "Usage: cronix [--remove-schedules --yes]\nRemove only Cronix schedules for this account before uninstalling."
+        );
+        return Ok(());
+    }
+    // Ignore per-process TZ overrides so previews follow the system cron daemon.
+    if std::env::var_os("TZ").is_some() {
+        use std::os::unix::process::CommandExt;
+        return Err(Command::new(std::env::current_exe()?)
+            .env_remove("TZ")
+            .exec()
+            .into());
+    }
+    let ui = App::new()?;
+    let (send, recv) = std::sync::mpsc::channel();
+    let weak = ui.as_weak();
+    thread::spawn(move || {
+        for mode in recv {
+            if let Err(e) = Db::current().and_then(|db| db.set_appearance(mode)) {
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_problem(format!("Could not save appearance. {e:#}").into())
+                });
+            }
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_theme(move |mode| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_theme_mode(mode);
+            let _ = send.send(mode);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_action(move |name| {
+        if let Some(ui) = weak.upgrade()
+            && let Err(e) = action(&ui, &name)
+        {
+            ui.set_problem(format!("{e:#}").into());
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_compute(move || {
+        if let Some(ui) = weak.upgrade() {
+            preview(&ui)
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_generate(move || {
+        if let Some(ui) = weak.upgrade() {
+            editor::generate(&ui);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_choose_preset(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            editor::choose(&ui, index);
+        }
+    });
+    ui.on_blank(|value| value.trim().is_empty());
+
+    let weak = ui.as_weak();
+    let preview_timer = Timer::default();
+    let minute = std::cell::Cell::new(Local::now().timestamp() / 60);
+    preview_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        let now = Local::now().timestamp() / 60;
+        if minute.replace(now) != now
+            && let Some(ui) = weak.upgrade()
+            && ui.get_page() == "editor"
+            && ui.get_validation().is_empty()
+        {
+            preview(&ui);
+        }
+    });
+    let weak = ui.as_weak();
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_secs(4), move || {
+        if let Some(ui) = weak.upgrade() {
+            refresh(&ui)
+        }
+    });
+    refresh(&ui);
+    ui.run()?;
+    Ok(())
+}
