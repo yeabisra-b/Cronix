@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cronix
+Comment=Schedule local commands and inspect run history
+Exec=cronix
+Icon=cronix
+Categories=Utility;System;
+Terminal=false
