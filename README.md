@@ -32,3 +32,31 @@ Confirm **Run now** to start a manual run. Press Escape or choose Cancel to leav
 
 Both triggers use your account home as the working directory, PATH=/usr/bin:/bin, SHELL=/bin/sh, HOME, USER and LOGNAME. They have no terminal or desktop session. Shell commands run via /bin/sh -c. Script paths are passed directly. Standard output and error are discarded. Redirect them explicitly in your command if needed. History includes timestamps, duration, exit status or signal, launch errors and skips. An interrupted run's end time is when the missing runner was detected.
 
+## Data and recovery
+
+Cronix uses the home directory in the system account database. The private directory at `~/.local/share/cronix/` contains SQLite data, account and job locks, and short-lived recovery files. Commands are stored as plain text and may contain sensitive data. Avoid embedding credentials. Finished history expires after 30 days on subsequent maintenance. Old revisions can remain while referenced. Clearing history leaves the job definition intact.
+
+Only enabled jobs appear in the marked block at the top of the crontab. It contains numeric schedules, the runner path, UUIDs and revisions. Outside bytes stay private. Each edit stages immutable revisions, validates the complete candidate, checks for concurrent edits, installs via stdin and reads back the result. A concurrent external editor can still race the final check. Avoid editing the crontab elsewhere during a save.
+
+Opening the app never installs a schedule. **Unknown** indicates a read failure. **Needs review** indicates a mismatch. Use Review for removed schedules you want to restore. For unfamiliar or duplicate lines, inspect your own table with `crontab -e`. Leave unrelated content untouched. Pending changes reconcile against the previous and proposed blocks on the next successful read. If neither matches, the pre-change table stays in `previous.crontab`. A detected conflict outside the block can leave `conflict.crontab`. Check these files privately, merge only the changes you intend, and remove the conflict copy after review. Never install a stale full backup over new external edits.
+
+## Remove
+
+Before uninstalling, run this as **each account** that used Cronix. It pauses all its Cronix schedules while retaining scripts, definitions and history.
+
+```sh
+cronix --remove-schedules --yes
+```
+
+Resolve any reported conflict before uninstalling. Then use `sudo apt remove cronix`. Package removal does not edit any user's crontab or erase account data.
+
+## Tests
+
+```sh
+cargo test --locked
+cargo clippy --all-targets -- -D warnings
+./packaging/build-deb.sh
+./tests/release.sh
+```
+
+Core tests use temporary homes and fake crontab adapters. The release test needs Docker and builds disposable Debian and Ubuntu images. It installs a prerelease-labelled copy of the same payload and upgrades to the built package. It drives the desktop with Xvfb and xdotool, runs a real 90-second job every minute with the UI closed, checks history and overlap, and verifies the unrelated table after pause and deletion. The real-time wait takes up to three minutes. The container accounts and schedules are discarded on exit.
