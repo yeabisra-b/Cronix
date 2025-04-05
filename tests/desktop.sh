@@ -58,3 +58,24 @@ test -x "$script"
 test -z "$(crontab -l)"
 echo "Script, cancellation, interruption and deletion checks passed"
 
+# Populate more paused rows than can fit in the default window. Opening
+# details twice and moving back one row must operate on the intended job.
+sql "WITH RECURSIVE items(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM items WHERE n<12)
+    INSERT INTO job_revisions(job_id,revision,name,schedule,script,command,created)
+    SELECT printf('00112233-4455-4677-8899-%012d',n),1,printf('Archive %02d',n),
+           '0 0 * * *',0,'/bin/true',unixepoch()*1000 FROM items;
+    INSERT INTO jobs SELECT job_id,revision,0 FROM job_revisions WHERE name LIKE 'Archive %';"
+click 1020 97  # Refresh
+open_first
+click 54 27   # Jobs
+xdotool key End Return
+sleep .4
+click 54 27
+xdotool key Up Return
+sleep .4
+delete_job
+confirm
+test "$(sql 'SELECT count(*) FROM jobs')" = 11
+test "$(sql "SELECT count(*) FROM jobs WHERE id='00112233-4455-4677-8899-000000000011'")" = 0
+test -z "$(crontab -l)"
+echo "Keyboard navigation and restored selection passed"
