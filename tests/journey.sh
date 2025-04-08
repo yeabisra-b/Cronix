@@ -60,4 +60,25 @@ if [ "$1" = schedule ]; then
     confirm
     check_other
     close_ui
+else
+    check_other
+    test "$(sql 'SELECT enabled FROM jobs')" = 0
+    test "$(sql 'SELECT count(*) FROM runs')" = 2
+    start_ui
+    open_first
+    toggle_job
+    confirm
+    test "$(sql 'SELECT enabled FROM jobs')" = 1
+    cronix --remove-schedules --yes
+    check_other
+    close_ui
+    start_ui
+    open_first
+    toggle_job
+    confirm
+    delete_job
+    confirm
+    test "$(sql 'SELECT count(*) FROM jobs')" = 0
+    check_other
+    close_ui
 fi
