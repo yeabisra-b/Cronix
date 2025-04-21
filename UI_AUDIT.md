@@ -92,3 +92,34 @@ Compare the Jobs headers and editor hints in Light and Dark. Contrast calculated
 
 [Light editor](docs/ui-audit/new.png) · [Dark editor](docs/ui-audit/wide.png) · [Dark table](docs/ui-audit/impossible.png) · [Palette](ui/controls.slint#L9)
 
+## Low priority
+
+### 11 · Clear finished is available with only a running job
+
+Start a new job with `sleep 45` using **Run now**. While its only history row is Running, **Clear finished** opens a destructive confirmation even though there are zero finished runs.
+
+**Fix and verify.** Enable the action only when at least one row has finished. Check the empty, running-only and mixed states.
+
+[Running only](docs/ui-audit/running.png) · [Clear dialog](docs/ui-audit/nothing.png) · [Current condition](ui/app.slint#L192) · [Deletion condition](src/storage.rs#L171)
+
+### 12 · Returning from a job loses the scroll position
+
+Scroll to the last of 12 jobs, open it, then choose **Jobs**. The list starts again at row 1, making it tedious to inspect neighboring jobs.
+
+**Fix and verify.** Restore the selected job and scroll position on return. If the job was deleted, select a nearby surviving row.
+
+[Before opening the last job](docs/ui-audit/bottom.png) · [After returning](docs/ui-audit/returned.png) · [Page switching](ui/app.slint#L157)
+
+### 13 · Details repeat custom cron expressions
+
+Open a job whose schedule has no friendly summary. The detail line shows the expression twice, for example `0 0 31 2 *  (0 0 31 2 *)`. This also consumes space needed for the next run.
+
+**Fix and verify.** Append the raw expression only when the summary differs. Keep both pieces for readable summaries such as “Weekdays at 08:30”.
+
+[Duplicate expression](docs/ui-audit/long.png) · [Readable summary](docs/ui-audit/ran.png) · [Formatting](ui/history.slint#L39) · [Summary fallback](src/main.rs#L68)
+
+## Original review conditions
+
+The packaged Debian 0.2.0 executable matched the local release executable after stripping symbols. Testing used Debian 13.8, Xvfb, xdotool, UTC, light and dark themes, and 1050 × 680, 1080 × 700 and 1440 × 900 windows. Screenshots are from the running application. Ten synthetic paused jobs with previous-day history supplemented two jobs created through the UI for scrolling and duration checks.
+
+All writes and manual runs stayed inside disposable containers. The desktop session had no systemd service manager, so “Cron service unknown” was expected. The review covered the desktop UI. It did not verify unattended cron execution, Ubuntu rendering or screen-reader behavior. The original review did not modify the application or the host account schedules.
