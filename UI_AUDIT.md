@@ -42,3 +42,53 @@ At 1050 × 680, open a job named “Nightly customer account reconciliation and 
 
 [Details](docs/ui-audit/long.png) · [Delete dialog](docs/ui-audit/delete.png) · [Heading](ui/history.slint#L19) · [Dialog title](ui/app.slint#L240) · [Label overflow](ui/controls.slint#L44)
 
+## Medium priority
+
+### 05 · Hour and minute fields drift apart as the window grows
+
+Choose **Daily** and widen the editor. At 1440 × 900 the hour and minute boxes begin about 618 pixels apart. The colon stays beside the hour. Even the default Weekly view leaves a large gap, making the minutes look unrelated to the hour.
+
+**Fix and verify.** Keep both inputs and the colon in one compact, non-stretching group. Put extra width after the group. Check Daily, Weekly and Monthly at the minimum and wide sizes.
+
+[Weekly at 1080 × 700](docs/ui-audit/new.png) · [Daily at 1440 × 900](docs/ui-audit/wide.png) · [Time layout](ui/editor.slint#L88)
+
+### 06 · Next 3 runs can include a time that has passed
+
+Enter `* * * * *` and leave the editor untouched across a minute boundary. At 18:57:02 UTC the first preview was still 18:57. Adding a trailing space at 18:57:04 advanced it to 18:58. The periodic refresh skips the editor.
+
+**Fix and verify.** Recompute valid previews when the minute changes and on wake. Leave the draft and cursor intact. An idle every-minute preview should always start at the next minute.
+
+[After the minute changed](docs/ui-audit/stale.png) · [After adding a space](docs/ui-audit/recompute.png) · [Preview timer](src/main.rs#L664) · [Preview calculation](src/editor.rs#L12)
+
+### 07 · Keyboard focus disappears on the primary confirmation button
+
+Open a valid **Save job** confirmation with the pointer away from the buttons. Cancel has a blue outline. Press Tab once. The outline disappears and Save job looks unchanged, although Enter now saves. A pixel comparison found changes only around Cancel. The primary button uses the same blue for its focus border and fill.
+
+**Fix and verify.** Draw a contrasting focus ring outside the fill, with a visible gap. Tab and Shift+Tab through the dialog in both themes and ensure exactly one button visibly has focus.
+
+[Initial focus](docs/ui-audit/confirm.png) · [After Tab](docs/ui-audit/tab.png) · [Button colors](ui/controls.slint#L108)
+
+### 08 · A corrected field still shows an error
+
+Choose **Save job** on a blank form. Fill in **Name** and **Command**. The banner still says “Enter a job name” while both values are visible. The next save proceeds to confirmation, leaving users to guess whether the entry was accepted.
+
+**Fix and verify.** Associate required-field errors with the relevant field and clear them once it is valid. Keep unrelated system errors visible. Repeat with an empty command.
+
+[Corrected form](docs/ui-audit/corrected.png) · [Field bindings](ui/editor.slint#L45) · [Validation](src/main.rs#L373) · [Banner clearing](src/main.rs#L519)
+
+### 09 · Status and Last run lose useful values even when space is available
+
+Pause a job while a manual run is active. **Status** reads “Paused · Running since …” with the start time missing. A previous-day success lasting 11 minutes 30 seconds also ends in “11m…” in **Last run** at 1440 × 900. The two columns stay fixed at 180 and 210 pixels while the job name column grows.
+
+**Fix and verify.** Let those columns share spare width or use a second line for timing. Check that the running start time and complete duration remain readable with short and long names.
+
+[Paused during a run](docs/ui-audit/paused.png) · [Wide list](docs/ui-audit/manywide.png) · [Column widths](ui/jobs.slint#L95) · [Row values](ui/jobs.slint#L123)
+
+### 10 · Small labels and primary actions have low contrast
+
+Compare the Jobs headers and editor hints in Light and Dark. Contrast calculated from the theme colors is 3.26∶1 for light table headers on white and 2.98∶1 for dark headers on the card. White text on primary blue measures 4.02∶1 in Light and 3.65∶1 in Dark. The small print includes the time zone and the warning that output is discarded.
+
+**Fix and verify.** Increase contrast for secondary text and primary button labels. Use 4.5∶1 as a design target for normal-sized text. Check each foreground against its actual surface in both themes.
+
+[Light editor](docs/ui-audit/new.png) · [Dark editor](docs/ui-audit/wide.png) · [Dark table](docs/ui-audit/impossible.png) · [Palette](ui/controls.slint#L9)
+
