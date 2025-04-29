@@ -1,5 +1,19 @@
 # Cronix desktop UI review
 
+**28 December 2026 · Version 0.2.0 · All 13 findings addressed**
+
+The findings below describe the original build. The table records the follow-up checks in the revised build. All test data and cron changes were confined to disposable containers.
+
+| Findings | Verification after the fixes |
+| --- | --- |
+| 01, 05, 08 | The [Weekly editor](docs/ui-audit/fixed/restored.png) kept 06:15 after a custom expression. Required-field errors cleared during entry. The [wide Daily layout](docs/ui-audit/fixed/darkwide.png) kept the time together. |
+| 02 | [February 31 disables Save](docs/ui-audit/fixed/inv.png). February 29 passes calendar validation. [Existing jobs with no match](docs/ui-audit/fixed/legacyfixed.png) display a warning without changing the user's crontab. |
+| 03, 12 | End reached the final row. [Returning restored focus and scroll](docs/ui-audit/fixed/returnlast.png). The desktop test opens the last job, returns and deletes its immediate neighbor by keyboard selection. |
+| 04, 07 | The [delete dialog](docs/ui-audit/fixed/lastdelete.png) shows the distinguishing suffix at 1050 × 680. A [separate focus ring](docs/ui-audit/fixed/primary.png) identifies the primary action. |
+| 06 | The first preview advanced from [20:23](docs/ui-audit/fixed/preview1.png) to [20:24](docs/ui-audit/fixed/preview2.png) as the clock passed 20:23 UTC, without user input. |
+| 09, 11, 13 | [Active status](docs/ui-audit/fixed/pausing.png) and completed durations fit on separate lines. [Running-only history](docs/ui-audit/fixed/onlyrunning.png) disables Clear finished. [Custom details](docs/ui-audit/fixed/nodup.png) show the expression once. |
+| 10 | Calculated contrast for table headers reached 5.78∶1 in Light and 6.19∶1 in Dark. White on primary blue reached 6.08∶1 and 5.83∶1 respectively. |
+
 ## Original findings
 
 | Priority | Findings | How to prioritize |
@@ -117,6 +131,10 @@ Open a job whose schedule has no friendly summary. The detail line shows the exp
 **Fix and verify.** Append the raw expression only when the summary differs. Keep both pieces for readable summaries such as “Weekdays at 08:30”.
 
 [Duplicate expression](docs/ui-audit/long.png) · [Readable summary](docs/ui-audit/ran.png) · [Formatting](ui/history.slint#L39) · [Summary fallback](src/main.rs#L68)
+
+## Documentation and test updates
+
+[Usage instructions](README.md#L21) now cover the footer appearance controls, job actions, keyboard navigation and custom drafts. The [desktop test](tests/desktop.sh) and [release journey](tests/journey.sh) use [shared UI targets](tests/ui.sh). Desktop checks passed on Debian 13 and Ubuntu 26.04, including the long-list regression. Both scheduled-run tests recorded a successful 90-second run and a skipped overlap, then passed upgrade and removal checks.
 
 ## Original review conditions
 
